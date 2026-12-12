@@ -681,14 +681,11 @@ function hologram(u){
      const x=Math.sqrt(radius*radius-y*y)
      box(-x,y,2*x,2,'#78fff534')
    }
-   c.globalAlpha=1
-   box(-66,44,132,27,'#062844ec');box(-66,69,132,2,u.tint)
-   label('SpringerPool',0,64,17,u.tint)
  }
  if(flicker>0){
    c.globalAlpha=flicker
    oval(0,0,79,79,'#abfffe52')
-   title('DEFLECT',-63-25*(1-flicker),22,white,0)
+   title('SPRINGER',-63-25*(1-flicker),22,white,0)
  }
  c.restore()
 }
