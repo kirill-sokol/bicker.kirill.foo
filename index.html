@@ -230,11 +230,11 @@ function trigger(){
  if(!equipped)return
  const clip=equipped,slot=clip.kind,w=kit[slot]
  if(!clip.left||clip.wait>0)return
- const n=hero.count+(slot===1?6:0),angle=aim(),volley=new Set()
+ const n=hero.count+(slot===1?6:0),angle=aim()
  const spacing=[.13,.11,.075,.1,.18][slot]
  for(let j=0;j<n;j++){
    const drift=slot===3?(rand()-.5)*.09:0
-   shoot(hero,angle+(j-(n-1)/2)*spacing+drift,w.speed*(slot===1?.9+rand()*.2:1),volley)
+   shoot(hero,angle+(j-(n-1)/2)*spacing+drift,w.speed*(slot===1?.9+rand()*.2:1))
  }
  clip.wait=w.wait*hero.rate/.18
  if(slot===1||slot===4)shake=Math.max(2,shake)
@@ -317,7 +317,7 @@ function advanceShot(q,dt){
  }
  const solid=(a,b)=>a<36-X||a>1164+X||b<147-Y||b>692+Y||shotBlocked(a,b+10,2)
  if(solid(q.x,q.y)){
-   const shattered=q.own&&chipCover(q.x,q.y+10,q.volley)
+   const shattered=q.own&&chipCover(q.x,q.y+10,kit[q.kind||0].power)
    if(q.bounces>0&&!shattered){
      q.bounces--
      let flipX=solid(q.x,y),flipY=solid(x,q.y)
@@ -544,20 +544,20 @@ function pisaArt(layout,doors){
  ;['#1fb580',white,'#ec474d'].forEach((col,i)=>box(sign-57+i*38,t+55,38,6,col))
  const tower=layout.find(q=>q[4]==='tower')
  const x=tower?tower[0]:layout.debris?.[0]?.[0]>600?862:338
- pisaTower(x,tower?.marks||[],!!tower)
+ pisaTower(x,tower)
 }
-function pisaTower(x,marks,standing){
+function pisaTower(x,tower){
  const stone='#ffefcf',edge='#59495a',shade='#ab9290'
  oval(x,573,112,31,'#45404c44');oval(x,565,106,28,'#b19881')
  oval(x,560,106,27,stone);oval(x,560,94,22,'#cdad90')
- if(!standing){
+ if(!tower){
    for(let j=0;j<32;j++){
      const a=x-77+j*71%149,y=529+j*19%44,w=14+j%4*5
      box(a-3,y+3,w+4,11,'#64535b');box(a,y,w,11,j%3?shade:'#c6b09b');box(a,y,w,4,stone)
    }
    return
  }
- const damage=marks.length
+ const {damage=0,marks=[]}=tower
  for(let i=0;i<25;i++)box(x-32+i*7,551-i*6,117,6,'#28344642')
  c.save();c.translate(x-20,562);c.rotate(.14+damage*.009)
  function rim(y,w){
@@ -585,8 +585,9 @@ function pisaTower(x,marks,standing){
  arcade(-280,33,40,5)
  box(-7,-265,14,12,'#cf7e29');box(-4,-267,8,11,gold);box(-10,-255,20,4,gold)
  box(-2,-251,5,4,'#af5b27')
- for(let j=0;j<marks.length;j++){
-   const [a,b]=marks[j]
+ for(let j=0,hit=0;j<damage;j++){
+   if(marks[hit+1]?.[2]===j)hit++
+   const [a,b]=marks[hit]
    const y=Math.min(-15,Math.max(-267,b-562+(j%3-1)*25))
    const side=a>x?1:-1
    const cx=side*((y<-247?32:50)-j%3*13)
@@ -1484,16 +1485,16 @@ const breakable={
  planter:{hp:4,colors:['#ffac72','#aa5136','#82b458']},
  produce:{hp:4,colors:['#ffd17f','#f24732','#a6ca3b']}
 }
-function chipCover(x,y,volley){
+function chipCover(x,y,power){
  const block=blocks.find(b=>insideBlock(b,x,y,2))
  const material=breakable[block?.[4]]
- if(!material||volley?.has(block))return false
- // All pellets and ricochets from one trigger share this set.
- volley?.add(block)
+ if(!material)return false
  const [cx,cy,w,h,kind]=block,{hp,colors}=material
  const marks=block.marks??=[]
- marks.push([x,y])
- const broken=marks.length===hp,glass=kind==='glass'
+ const previous=block.damage||0
+ block.damage=Math.min(hp,previous+power)
+ marks.push([x,y,previous])
+ const broken=block.damage>=hp,glass=kind==='glass'
  const wet=material===porcelain
  if(wet||kind==='bay'||kind==='table'||(kind==='coffee'&&!block[5])){
    const spray=wet?['#6bcfff','#e3ffff']:['#ffb035','#fff89e']
@@ -1545,13 +1546,13 @@ function drawDamage(layout){
    const [cx,cy,w,h,kind]=block,glass=kind==='glass',vertical=h>w
    const top=cy-h-(glass&&!vertical?23:0)
    c.save();c.beginPath();c.rect(cx-w,top,w*2,cy+h-top);c.clip()
-   block.marks.forEach(([a,b],i)=>{
+   block.marks.forEach(([a,b,previous])=>{
      const x=Math.max(cx-w+7,Math.min(cx+w-7,a)),y=Math.max(top+8,Math.min(cy+h-8,b-10))
      const edge=glass?'#f2ffff':'#ffce87',dark=glass?'#28455b':'#472830'
      // Lengthen the original fracture as well as adding new impact sites.
-     const stage=block.marks.length-i
+     const stage=block.damage-previous
      for(let j=0;j<6;j++){
-       const angle=j*1.047+.24+i*.51
+       const angle=j*1.047+.24+previous*.51
        for(let k=1;k<5+stage*5;k++){
          const offset=Math.round(sin(k*1.6+j)*1.4)
          const dx=Math.round(k*cos(angle)*(vertical?1:2.4))+offset
@@ -1692,7 +1693,7 @@ function splat(x,y){
  puddle(x,y+7,7)
  burst(x,y,sauce,10);burst(x,y,darkRed,5)
 }
-function shoot(u,a,s,volley){
+function shoot(u,a,s){
  u.focus=.38;u.fire=.12
  const own=u===hero,slot=own?equipped.kind:0
  let x=u.x,y=u.y-18
@@ -1701,12 +1702,18 @@ function shoot(u,a,s,volley){
    // Check the whole reach so a long bottle cannot fire through a desk.
    for(let j=1;j<=12;j++){
      x=u.x+tipX*j/12;y=u.y-18+(tipY+18)*j/12
-     if(shotBlocked(x,y+10,2)){chipCover(x,y+10,volley);if(slot<2)splat(x,y);else burst(x,y,kit[slot].color,5);return}
+     if(shotBlocked(x,y+10,2)){
+       chipCover(x,y+10,kit[slot].power)
+       if(slot===4)explode({x,y})
+       else if(slot<2)splat(x,y)
+       else burst(x,y,kit[slot].color,5)
+       return
+     }
      if(enemies.some(v=>touches(x,y,v)))break
    }
  }
  const kind=own?slot:0
- shots.push({x,y,vx:cos(a)*s,vy:sin(a)*s,own,kind,volley,
+ shots.push({x,y,vx:cos(a)*s,vy:sin(a)*s,own,kind,
    life:venue==="station"?3.6:kind===1?.49:kind===4?1.12:2,bounces:kind===3?2:0,hits:kind===2?[]:null})
 }
 function touches(x,y,u){
