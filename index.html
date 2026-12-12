@@ -1152,25 +1152,31 @@ function voxelBoss(from){
  })
  return [...hands,head]
 }
-function summonTims(head,dt){
- if((head.summon-=dt)>0)return
- const angry=head.hp<=head.maxHP/2
- const slots=(angry?5:4)-enemies.filter(u=>!u.mika&&u.hp).length
- if(slots<=0){head.summon=.5;return}
+function summonTims(boss,dt){
+ if((boss.summon-=dt)>0)return
+ const angry=boss.hp<=boss.maxHP/2
+ const slots=(angry?5:4)-enemies.filter(u=>u.summoned&&u.hp).length
+ if(slots<=0){boss.summon=.5;return}
  // Reserve landing space for the player, both hands and the other arrivals.
  const pads=[[140,245],[395,230],[805,230],[1060,245],[110,436],[1090,436],
    [205,630],[445,605],[755,605],[995,630]]
  for(let i=0;i<Math.min(2,slots);i++){
    const free=pads.filter(([x,y])=>hyp(hero.x-x,hero.y-y)>265&&
-     enemies.every(v=>hyp(v.x-x,v.y-y)>(v.mika?180:125)))
+     enemies.every(v=>hyp(v.x-x,v.y-y)>(v.tank?245:v.mika?180:125)))
    if(!free.length)break
    const [x,y]=free[Math.floor(rand()*free.length)]
    const tim=unit(x,y,i===0?1:angry?2:0)
+   tim.summoned=true
    tim.cd=1.35+.3*i
    beamIn(tim,.21*i)
    enemies.push(tim)
  }
- head.summon=angry?2.2:3.2
+ boss.summon=angry?2.2:3.2
+}
+function dismissTims(){
+ for(const v of enemies)if(v.summoned&&v.hp){
+   v.hp=0;burst(v.x,v.y-30,mint,16)
+ }
 }
 function giantHit(u,x,y,pad=0){
  return Math.max(Math.abs(x-u.x),Math.abs(y-u.y))<=u.radius+pad
@@ -1321,8 +1327,8 @@ function breakVoxelPart(u){
  }
  if(big)for(const v of enemies){
    if(v.head===u&&v.hp){v.hp=0;breakVoxelPart(v)}
-   if(!v.mika&&v.hp){v.hp=0;burst(v.x,v.y-30,mint,16)}
  }
+ if(big)dismissTims()
  const points=big?1200:200
  score+=points
  impact(u.x,u.y,u.tint,big?145:82,points)
@@ -1585,7 +1591,7 @@ function officerFace(u){
 // The arcade tank has one damage pool shared by the hull and the officer.
 function tankBoss(){
  return Object.assign(unit(600,458,3),{tank:true,member:{name:'Kommandant'},maxHP:58,hp:58,
-   tint:'#47f4ff',cd:1.75,heading:Math.PI,drive:0,round:0,laser:null,charging:false})
+   tint:'#47f4ff',summon:1.9,cd:1.75,heading:Math.PI,drive:0,round:0,laser:null,charging:false})
 }
 function tankDistance(u,x,y){
  const dx=Math.abs(x-u.x)
@@ -1593,6 +1599,7 @@ function tankDistance(u,x,y){
    Math.max(0,hyp(x-u.x,y-u.y+145)-54))
 }
 function tankTick(u,dt){
+ summonTims(u,dt)
  const hot=u.hp<=u.maxHP/2
  if(!u.laser){
    u.drive+=dt*(hot?1.13:.89)
@@ -1868,7 +1875,6 @@ function bossMotion(u,a,r,path,dt){
  if(u.cd<=0)bossAttack(u,a)
 }
 function warnings(u){
- if(u.tank)return tankRay(u)
  if(!u.member)return
  for(const z of u.zones){
    const p=z.life/z.total
@@ -3147,6 +3153,7 @@ function damage(u,x,y,amount){
  if(!u.hp){
    if(u.mika)return breakVoxelPart(u)
    if(u.tank){
+     dismissTims()
      for(let i=0;i<42;i++){
        const vx=(rand()-.5)*520
        dust.push({x:u.x+vx*.31,y:u.y-58,vx,vy:-rand()*340,gravity:730,size:6+rand()*12,
@@ -4562,7 +4569,13 @@ function drawScene(){
  }
 
  drawStains()
- if(venue==='mika'){
+ if(venue==='tank'){
+   enemies.forEach(cast);cast(hero);drawWeapons(fresh,spent)
+   for(const u of enemies)if(u.summoned)u.beam?drawArrival(u):actor(u)
+   // Keep the entire warning path visible over incoming Tims.
+   for(const u of enemies)if(u.tank){tankRay(u);u.beam?drawArrival(u):actor(u)}
+   if(state!=='lost')actor(hero)
+ }else if(venue==='mika'){
    for(const u of enemies)if(u.head&&!u.beam&&!u.head.beam)voxelArm(u)
    for(const u of enemies)if(u.mika&&!u.head)u.beam?drawArrival(u):actor(u)
    enemies.forEach(cast)
