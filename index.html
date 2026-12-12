@@ -1037,7 +1037,7 @@ function nextVenue(number){
  if(number%8===4)return "pisa"
  if(number===1){tour=[];return 'office'}
  if(!tour.length){
-   tour=districts.filter(k=>number!==2||k!=='office')
+   tour=districts.filter(k=>number!==2||k!==venue)
    for(let i=tour.length-1;i>0;i--){
      const j=Math.floor(rand()*(i+1))
      ;[tour[i],tour[j]]=[tour[j],tour[i]]
@@ -1266,9 +1266,20 @@ function cross(dt){
    if((wave-1)%3===0){state='upgrade';resetTouch()}
  }
 }
+function startRun(search=globalThis.location?.search){
+ reset()
+ const level=new URLSearchParams(search).get('level')?.trim().toLowerCase()
+ const named=level==='pisa'||districts.includes(level)
+ if(level==='pisa')wave=4
+ else if(/^\d+$/.test(level)&&Number.isSafeInteger(+level)&&+level>0)wave=+level
+ // Start a fresh roster at the requested depth without generating skipped rooms.
+ nextBossRoom+=wave-1
+ bossIndex=Math.floor((wave-1)*2/3)
+ enter(generateRoom(wave,2,named?level:undefined))
+}
 function activate(i){
  resumeAudio()
- if(['title','lost'].includes(state)){reset();enter(generateRoom(1))}
+ if(['title','lost'].includes(state))startRun()
  else if(state==='pause')state='play'
  else if(state==='upgrade'&&i>=0&&i<3){
  if(i===0&&hero.count<5)hero.count++
