@@ -1106,13 +1106,33 @@ function voxelWeapons(avoid){
 function voxelBoss(from){
  // Leave the north landing clear when Marc walks in from above.
  const head=Object.assign(unit(600,from===3?375:300,3),{mika:true,member:{name:'Mika Litzenburger'},
-   hp:48,maxHP:48,tint:'#63ffca',zones:[],radius:103})
+   hp:48,maxHP:48,tint:'#63ffca',zones:[],radius:103,summon:1.15})
  const hands=[-1,1].map(side=>{
    const x=head.x+side*253,y=head.y+65
    return Object.assign(unit(x,y,2),{mika:true,head,side,homeX:x,homeY:y,radius:55,
      hp:10,maxHP:10,tint:side<0?'#ffbf43':'#5eebff',cd:side<0?1.38:2.79})
  })
  return [...hands,head]
+}
+function summonTims(head,dt){
+ if((head.summon-=dt)>0)return
+ const angry=head.hp<=head.maxHP/2
+ const slots=(angry?5:4)-enemies.filter(u=>!u.mika&&u.hp).length
+ if(slots<=0){head.summon=.5;return}
+ // Reserve landing space for the player, both hands and the other arrivals.
+ const pads=[[140,245],[395,230],[805,230],[1060,245],[110,436],[1090,436],
+   [205,630],[445,605],[755,605],[995,630]]
+ for(let i=0;i<Math.min(2,slots);i++){
+   const free=pads.filter(([x,y])=>hyp(hero.x-x,hero.y-y)>265&&
+     enemies.every(v=>hyp(v.x-x,v.y-y)>(v.mika?180:125)))
+   if(!free.length)break
+   const [x,y]=free[Math.floor(rand()*free.length)]
+   const tim=unit(x,y,i===0?1:angry?2:0)
+   tim.cd=1.35+.3*i
+   beamIn(tim,.21*i)
+   enemies.push(tim)
+ }
+ head.summon=angry?2.2:3.2
 }
 function giantHit(u,x,y,pad=0){
  return Math.max(Math.abs(x-u.x),Math.abs(y-u.y))<=u.radius+pad
@@ -1228,6 +1248,7 @@ function breakVoxelPart(u){
  const big=!u.head
  if(big)for(const v of enemies){
    if(v.head===u&&v.hp){v.hp=0;breakVoxelPart(v)}
+   if(!v.mika&&v.hp){v.hp=0;burst(v.x,v.y-30,mint,16)}
  }
  const points=big?1200:200
  score+=points
@@ -2562,7 +2583,11 @@ function tick(dt){
  if(u.hp<=0)continue
  if(u.beam){advanceArrival(u,dt);continue}
  if(u.friendly){wanderTim(u,dt);continue}
- if(u.mika){if(u.head)fistTick(u,dt);continue}
+ if(u.mika){
+   if(u.head)fistTick(u,dt)
+   else summonTims(u,dt)
+   continue
+ }
  let a=Math.atan2(p.y-u.y,p.x-u.x),r=hyp(u.x-p.x,u.y-p.y),k=u.k
  let s=k===1?134:r>230?72:r<145?-52:0,b=sin(clock*2.2+u.phase)*71
  if(venue==='station'){
@@ -4034,9 +4059,11 @@ function drawScene(){
  drawStains()
  if(venue==='mika'){
    for(const u of enemies)if(u.head&&!u.beam&&!u.head.beam)voxelArm(u)
-   for(const u of enemies)if(!u.head)u.beam?drawArrival(u):actor(u)
-   for(const u of enemies)if(u.head)fistWarning(u)
+   for(const u of enemies)if(u.mika&&!u.head)u.beam?drawArrival(u):actor(u)
+   enemies.forEach(cast)
    drawWeapons(fresh,spent)
+   for(const u of enemies)if(!u.mika)u.beam?drawArrival(u):actor(u)
+   for(const u of enemies)if(u.head)fistWarning(u)
    for(const u of enemies)if(u.head)u.beam?drawArrival(u):actor(u)
    cast(hero)
    if(state!=='lost')actor(hero)
