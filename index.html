@@ -972,7 +972,7 @@ function voxelArt(layout,doors){
  c.restore()
 }
 
-// Six indexed cels from the supplied Mika portrait. No external image request.
+// Eight indexed cels from the supplied Mika portrait. No external image request.
 let mikaSheet
 function mikaExpressions(){
  const palette='19130e 20140e 251b16 2f2016 2e241d 38291f 342a24 403127 46372d 4f3e32 5a4436 644e41 6f5649 8b594a 795d4f 846656 936756 a06959 7f6c60 ac6f62 8d7363 9d7460 a47964 ac7b68 997e6d b47e6d ae8166 a68471 b68771 be8b77 b18e7c a08e82 c89080 b99480 c39883 cd9a87 c79f8b d1a08f d2a389 d7a691 cca792 d9ab96 ddb19d c1b5a1 ffe5d6 261221 983c44 d26a66'.split(' ').map(v=>'#'+v)
@@ -1036,9 +1036,9 @@ function mikaExpressions(){
    '..............9999999977A.............'
  ]
  const sheet=document.createElement('canvas')
- sheet.width=240;sheet.height=58
+ sheet.width=40*8;sheet.height=58
  const g=sheet.getContext('2d')
- for(let pose=0;pose<6;pose++){
+ for(let pose=0;pose<8;pose++){
    g.save();g.translate(pose*40+1,1)
    function stamp(x,y,line){
      for(let i=0;i<line.length;i++){
@@ -1054,6 +1054,19 @@ function mikaExpressions(){
    rows.forEach((row,y)=>stamp(0,y,row))
    for(const left of [true,false]){
      const x=left?8:23
+     if(pose>=6){
+       // Lift the inner eyebrows and open the eyes around pinpoint pupils.
+       const brow=['.....4444','..44444YY','444YYYYYY','YYUUTTTTT']
+       brow.forEach((row,j)=>stamp(x-1,21+j,left?row:[...row].reverse().join('')))
+       stamp(x-1,25,'YUU777UUY')
+       stamp(x-1,26,'YU7iii7UY')
+       stamp(x-1,27,'U7iiiii7U')
+       stamp(x-1,28,pose===6?'Uiii00iiU':'Uii00iiiU')
+       stamp(x-1,29,pose===6?'Uiii00iiU':'Uii00iiiU')
+       stamp(x-1,30,'U7iiiii7U')
+       stamp(x-1,31,'YU77777UY')
+       continue
+     }
      if(pose===1||pose===2||pose===5){
        stamp(x,27,left?'YXXXUUU':'PQQMMMG')
        stamp(x,28,pose===1?'B8348CB':left?'YXXXUUU':'PQQMMMG')
@@ -1069,7 +1082,15 @@ function mikaExpressions(){
        stamp(x-1,26,left?'.....6777':'5443.....')
      }
    }
-   if(pose>=3){
+   if(pose>=6){
+     stamp(13,41,'....DDDDDD....')
+     stamp(13,42,'..DDiiiiiijD..')
+     stamp(13,43,'.DijjjjjjjjiD.')
+     stamp(13,44,'DijjjjjjjjjjiD')
+     stamp(13,45,pose===6?'DjjjjkkkkjjjjD':'DjjjkkkkkkjjjD')
+     stamp(13,46,pose===6?'DDDDDDHHDDDDDD':'DjjkkllllkkjjD')
+     if(pose===7)stamp(13,47,'DDDDDDHHDDDDDD')
+   }else if(pose>=3){
      const mouth=pose===4
      stamp(13,42,'HHDDDDDDDDDDHH')
      stamp(13,43,mouth?'DjiiiiiiiiiijD':'DiiiiiiiiiiiiD')
@@ -1092,8 +1113,20 @@ function mikaExpressions(){
 function mikaFace(u){
  mikaSheet??=mikaExpressions()
  const blink=clock%4.36
- const pose=u.hit>0?5:u.fire>0?(u.fire>.28?3:4):blink>4.29?1:blink>4.18?2:blink>4.12?1:0
+ const panic=u.scared?clock-u.panicAt:0
+ const pose=u.scared?6+Math.floor(panic*5)%2:u.hit>0?5:u.fire>0?(u.fire>.28?3:4):blink>4.29?1:blink>4.18?2:blink>4.12?1:0
+ if(u.scared)c.translate(Math.round(3*sin(panic*36)),Math.round(3*sin(panic*23)))
  c.drawImage(mikaSheet,pose*40,0,40,58,-100,-106,200,212)
+ if(u.scared){
+   if(u.hit>0){c.save();c.globalAlpha=.35;box(-76,-63,152,125,'#ff9874');c.restore()}
+   for(const side of [-1,1]){
+     const t=(panic*1.6+(side<0?.5:0))%1
+     const x=side*(78+24*t),y=-51+89*t*t
+     box(x-4,y-8,8,25,ink);box(x-9,y,18,14,ink)
+     box(x-2,y-5,4,19,'#70e1ff');box(x-6,y+2,12,10,'#31bafa')
+     box(x-4,y+2,5,6,white)
+   }
+ }
 }
 
 // The face and both hands are separate targets. Coordinates are their visual centers.
@@ -1142,6 +1175,25 @@ function hoverMika(head){
  const t=clock-head.landed,drift=easeInOut(t/.6)
  head.x=600+drift*118*sin(t*1.14)
  head.y=head.baseY+drift*24*sin(t*2.28)
+}
+function fleeMika(head,dt){
+ // Slide along the arena edges when a straight retreat would run into a wall.
+ const dx=head.x-hero.x,dy=head.y-(hero.y-18)
+ const left=165-X,right=1035+X,top=260-Y,bottom=551+Y
+ let vx=dx,vy=dy
+ if(head.x<=left&&vx<0||head.x>=right&&vx>0)vx=0
+ if(head.y<=top&&vy<0||head.y>=bottom&&vy>0)vy=0
+ if(!vx&&!vy&&hyp(dx,dy)<235){
+   // Commit to slipping past Marc instead of jittering against the corner.
+   head.slipUntil=clock+.95
+   head.slipX=Math.abs(dx)<=Math.abs(dy)?(head.x<600?1:-1):0
+   head.slipY=head.slipX?0:(head.y<400?1:-1)
+ }
+ if(clock<head.slipUntil){vx=head.slipX;vy=head.slipY}
+ const speed=125+110*Math.max(0,1-hyp(dx,dy)/500)
+ const step=speed*dt/(hyp(vx,vy)||1)
+ head.x=Math.max(left,Math.min(right,head.x+vx*step))
+ head.y=Math.max(top,Math.min(bottom,head.y+vy*step))
 }
 function fistTick(u,dt){
  // Follow the moving shoulders, with the two hands circling out of phase.
@@ -1259,6 +1311,10 @@ function voxelPart(u){
 }
 function breakVoxelPart(u){
  const big=!u.head
+ if(!big&&u.head.hp&&!enemies.some(v=>v.head===u.head&&v.hp)){
+   u.head.scared=true;u.head.panicAt=clock;u.head.fire=0
+   beep(310,.28,1120,'triangle')
+ }
  if(big)for(const v of enemies){
    if(v.head===u&&v.hp){v.hp=0;breakVoxelPart(v)}
    if(!v.mika&&v.hp){v.hp=0;burst(v.x,v.y-30,mint,16)}
@@ -2594,7 +2650,10 @@ function tick(dt){
  }
  if(venue==='mika'){
    const head=enemies.find(u=>u.mika&&!u.head)
-   if(head&&!head.beam)hoverMika(head)
+   if(head&&!head.beam){
+     if(head.scared)fleeMika(head,dt)
+     else hoverMika(head)
+   }
  }
  for(let u of enemies){
  if(u.hp<=0)continue
