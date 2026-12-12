@@ -230,11 +230,11 @@ function trigger(){
  if(!equipped)return
  const clip=equipped,slot=clip.kind,w=kit[slot]
  if(!clip.left||clip.wait>0)return
- const n=hero.count+(slot===1?6:0),angle=aim()
+ const n=hero.count+(slot===1?6:0),angle=aim(),volley=new Set()
  const spacing=[.13,.11,.075,.1,.18][slot]
  for(let j=0;j<n;j++){
    const drift=slot===3?(rand()-.5)*.09:0
-   shoot(hero,angle+(j-(n-1)/2)*spacing+drift,w.speed*(slot===1?.9+rand()*.2:1))
+   shoot(hero,angle+(j-(n-1)/2)*spacing+drift,w.speed*(slot===1?.9+rand()*.2:1),volley)
  }
  clip.wait=w.wait*hero.rate/.18
  if(slot===1||slot===4)shake=Math.max(2,shake)
@@ -317,7 +317,8 @@ function advanceShot(q,dt){
  }
  const solid=(a,b)=>a<36-X||a>1164+X||b<147-Y||b>692+Y||shotBlocked(a,b+10,2)
  if(solid(q.x,q.y)){
-   if(q.bounces>0){
+   const shattered=q.own&&chipCover(q.x,q.y+10,q.volley)
+   if(q.bounces>0&&!shattered){
      q.bounces--
      let flipX=solid(q.x,y),flipY=solid(x,q.y)
      if(flipX||!flipY)q.vx*=-1
@@ -646,8 +647,9 @@ function reset(){
 }
 // Floor plans use center coordinates and half-extents for both art and collision.
 let props=[],routes=null
+function insideBlock([a,b,w=26,h=21],x,y,r){return Math.abs(a-x)<w+r&&Math.abs(b-y)<h+r}
 function overlaps(layout,x,y,r){
- return layout.some(([a,b,w=26,h=21])=>Math.abs(a-x)<w+r&&Math.abs(b-y)<h+r)
+ return layout.some(b=>insideBlock(b,x,y,r))
 }
 const districts=['office','rewe','toilet','kitchen','balcony','station','a40']
 let venue='office',hazards={},tour=[],reinforcements=[],spawnTimer=0
@@ -1055,6 +1057,67 @@ function aim(){
 }
 function direction(){if(fingers[0]!==null)return axes[0];return [(+!!keys.KeyD)-!!keys.KeyA,(+!!keys.KeyS)-!!keys.KeyW]}
 function blocked(x,y,r){return overlaps(blocks,x,y,r)}
+const breakable={
+ glass:{hp:3,colors:['#efffff','#7ce2f2','#467b92']},
+ planter:{hp:4,colors:['#ffac72','#aa5136','#82b458']},
+ produce:{hp:4,colors:['#ffd17f','#f24732','#a6ca3b']}
+}
+function chipCover(x,y,volley){
+ const block=blocks.find(b=>insideBlock(b,x,y,2))
+ const material=breakable[block?.[4]]
+ if(!material||volley?.has(block))return false
+ // All pellets and ricochets from one trigger share this set.
+ volley?.add(block)
+ const [cx,cy,w,h,kind]=block,{hp,colors}=material
+ const marks=block.marks??=[]
+ marks.push([x,y])
+ const broken=marks.length===hp,glass=kind==='glass'
+ burst(x,y-10,colors[0],7)
+ beep(glass?1260:285,broken?.23:.08,glass?490:75,glass?'triangle':'square')
+ if(!broken)return false
+ blocks.splice(blocks.indexOf(block),1)
+ roomLight.delete(blocks);routes=null
+ impact(x,y-10,colors[0],44)
+ shake=Math.max(shake,3)
+ const debris=blocks.debris??=[]
+ for(let i=0;i<18+(w+h)/7;i++){
+   const a=cx+(rand()*2-1)*(w+14),b=cy+(rand()*2-1)*(h+9),color=colors[i%3]
+   debris.push([a,b,color,glass])
+   if(i%3===0)burst(a,b-12,color,4)
+ }
+ return true
+}
+function drawDamage(layout){
+ for(const [x,y,color,glass] of layout.debris||[]){
+   box(x-1,y+2,9,4,'#19152b57')
+   box(x,y,7,3,color);box(x+2,y-2,glass?3:6,3,color)
+   box(x+3,y-2,2,2,'#ffffffaa')
+ }
+ for(const block of layout){
+   if(!block.marks)continue
+   const [cx,cy,w,h,kind]=block,glass=kind==='glass',vertical=h>w
+   const top=cy-h-(glass&&!vertical?23:0)
+   c.save();c.beginPath();c.rect(cx-w,top,w*2,cy+h-top);c.clip()
+   block.marks.forEach(([a,b],i)=>{
+     const x=Math.max(cx-w+7,Math.min(cx+w-7,a)),y=Math.max(top+8,Math.min(cy+h-8,b-10))
+     const edge=glass?'#f2ffff':'#ffce87',dark=glass?'#28455b':'#472830'
+     // Lengthen the original fracture as well as adding new impact sites.
+     const stage=block.marks.length-i
+     for(let j=0;j<6;j++){
+       const angle=j*1.047+.24+i*.51
+       for(let k=1;k<5+stage*5;k++){
+         const offset=Math.round(sin(k*1.6+j)*1.4)
+         const dx=Math.round(k*cos(angle)*(vertical?1:2.4))+offset
+         const dy=Math.round(k*sin(angle)*(vertical?2.4:1))-offset
+         box(x+dx*2,y+dy*2,4,4,dark);box(x+dx*2,y+dy*2-1,3,2,edge)
+       }
+     }
+     box(x-4*stage,y-4,8*stage,9,dark);box(x-4,y-6,9,13,dark)
+     box(x-4*stage,y-5,5*stage,3,edge);box(x+2,y+4,4,3,edge)
+   })
+   c.restore()
+ }
+}
 function shotBlocked(x,y,r){return venue!=='station'&&blocked(x,y,r)}
 function move(u,x,y){
  if(!blocked(u.x+x,u.y,14))u.x+=x
@@ -1182,7 +1245,7 @@ function splat(x,y){
  puddle(x,y+7,7)
  burst(x,y,sauce,10);burst(x,y,darkRed,5)
 }
-function shoot(u,a,s){
+function shoot(u,a,s,volley){
  u.focus=.38;u.fire=.12
  const own=u===hero,slot=own?equipped.kind:0
  let x=u.x,y=u.y-18
@@ -1191,12 +1254,12 @@ function shoot(u,a,s){
    // Check the whole reach so a long bottle cannot fire through a desk.
    for(let j=1;j<=12;j++){
      x=u.x+tipX*j/12;y=u.y-18+(tipY+18)*j/12
-     if(shotBlocked(x,y+10,2)){if(slot<2)splat(x,y);else burst(x,y,kit[slot].color,5);return}
+     if(shotBlocked(x,y+10,2)){chipCover(x,y+10,volley);if(slot<2)splat(x,y);else burst(x,y,kit[slot].color,5);return}
      if(enemies.some(v=>touches(x,y,v)))break
    }
  }
  const kind=own?slot:0
- shots.push({x,y,vx:cos(a)*s,vy:sin(a)*s,own,kind,
+ shots.push({x,y,vx:cos(a)*s,vy:sin(a)*s,own,kind,volley,
    life:venue==="station"?3.6:kind===1?.49:kind===4?1.12:2,bounces:kind===3?2:0,hits:kind===2?[]:null})
 }
 function touches(x,y,u){
@@ -2030,13 +2093,15 @@ function outdoorArt(kind,layout,doors,h={}){
    return
  }
  // Terrace over the brick courtyards of the former printing works.
- box(x0,top,W,H-75,'#c08c69')
- for(let y=top+72;y<bottom-40;y+=27){
-   box(x0,y,W,25,'#d6a77f')
-   box(x0,y,W,3,'#ecc099')
-   for(let x=x0+((y*7)%180);x<1200+X;x+=184){
-     box(x,y,2,25,'#a87461');box(x+7,y+9,3,3,'#84564b')
-     box(x+31,y+12,63,2,'#b683644d')
+ box(x0,top,W,H-75,'#464853')
+ const slate=['#191b21','#14161c','#1d1e25','#18191e']
+ for(let y=top+72,row=0;y<bottom;y+=60,row++){
+   for(let x=x0,col=0;x<1200+X;x+=60,col++){
+     box(x,y,58,58,'#090a0f')
+     box(x,y,56,55,slate[(row*7+col*3+row*col)%4])
+     box(x,y,56,2,'#383c46');box(x,y+2,2,52,'#2b2e37')
+     box(x+4,y+3,13+(row+col)%3*8,2,'#a5cbfb18')
+     if((col+row*3)%5===0)for(let j=0;j<5;j++)box(x+8+j*4,y+26-j*4,17,4,'#b4d7ff09')
    }
  }
  box(x0,top,W,75,'#a1cde0')
@@ -2111,6 +2176,7 @@ function office(layout,style,inDoor,outDoor,from=entrySide,to=exitSide,kind=venu
  layout.forEach(furniture)
  reflections(layout)
  }
+ drawDamage(layout)
  portal(from,inDoor,false);portal(to,outDoor,true)
  c.restore()
 }
