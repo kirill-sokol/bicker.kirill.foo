@@ -24,6 +24,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#090919;display:grid;place-items:center;height:100dvh;color:#999bbd;font:bold clamp(9px,1.1vw,16px) monospace}
 main{position:relative;width:min(100vw,160vh,1600px)}canvas{width:100%;display:block;image-rendering:pixelated;cursor:none;outline:none}
+canvas[data-title]{cursor:default}canvas[data-face]{cursor:pointer}canvas[data-title]~#sound{display:none}
 #sound{position:absolute;right:1%;top:1%;width:5%;height:8%;padding:0;background:none;color:#53ffda;border:0;cursor:pointer}
 #sound svg{width:60%;height:60%}#sound[aria-pressed=true]{color:#ff507f}
 #sound[aria-pressed=false] .off,#sound[aria-pressed=true] .on{display:none}
@@ -62,7 +63,7 @@ body{margin:0;overscroll-behavior:none;touch-action:none;user-select:none;-webki
  }
 }
 </style>
-<div id="viewport"><main><canvas width=1200 height=750 tabindex=0 aria-label="Marc vs Tim, IKIM Office. Press Enter to play."></canvas>
+<div id="viewport"><main><canvas width=1200 height=750 tabindex=0 aria-label="Marc vs Tim, IKIM Office. Tap Marc or press Enter to play."></canvas>
 <button id="sound" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 9h5l6-5v16l-6-5H2z"/><g stroke="currentColor" fill="none" stroke-width="2"><path class="on" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="off" d="M16 9l6 6m0-6l-6 6"/></g></svg></button><div class="stick move" aria-label="Move"><i><svg viewBox="0 0 24 24"><path d="M12 0l5 6H7zM12 24l5-6H7zM0 12l6-5v10zM24 12l-6-5v10zM9 9h6v6H9z"/></svg></i></div><div class="stick aim" aria-label="Aim and fire"><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 0h2v7h-2zM11 17h2v7h-2zM0 11h7v2H0zM17 11h7v2h-7zM10 10h4v4h-4z"/></svg></i></div>
 <button data-action="Space" aria-label="Roll">↻</button>
 <button data-action="pause" aria-label="Pause">Ⅱ</button>
@@ -1586,7 +1587,7 @@ function startRun(search=globalThis.location?.search){
 }
 function activate(i){
  resumeAudio()
- if(['title','lost'].includes(state))startRun()
+ if(['title','lost'].includes(state)){facePress=null;startRun()}
  else if(state==='pause')state='play'
  else if(state==='upgrade'&&i>=0&&i<3){
  if(i===0&&hero.count<5)hero.count++
@@ -1722,7 +1723,7 @@ function resumeAudio(){
    if(audio.state!=='running')audio.resume()?.catch(()=>{})
  }catch{audio=null}
 }
-onblur=()=>{keys={};resetTouch();if(state==='play')pause()}
+onblur=()=>{facePress=null;facePointer=false;keys={};resetTouch();if(state==='play')pause()}
 document.addEventListener?.('visibilitychange',()=>{if(document.hidden)onblur()})
 document.addEventListener?.('touchend',resumeAudio,{passive:true})
 function point(e){
@@ -1730,7 +1731,11 @@ function point(e){
  const r=cv.getBoundingClientRect(),[x,y]=localPoint(e,r)
  mouse={x:(x*W/(rotated.matches?r.height:r.width)-X)/1.5,y:(y*H/(rotated.matches?r.width:r.height)-Y)/1.5}
 }
-cv.onpointermove=point
+cv.onpointermove=e=>{
+ point(e)
+ if(state==='title')facePointer=true
+}
+cv.onpointerleave=()=>{facePointer=false}
 function requestGameFullscreen(){
  const root=document.documentElement
  if(!root||document.fullscreenElement||document.webkitFullscreenElement||
@@ -1743,19 +1748,38 @@ function requestGameFullscreen(){
  }catch{}
 }
 // Touch user activation is available on release, not initial contact.
-let fullscreenTap=null
+let fullscreenTap=null,facePress=null,facePointer=false
 cv.onpointerup=e=>{
+ if(state==='title'&&facePress===e.pointerId){
+   point(e);facePress=null
+   if(onMarc()){
+     requestGameFullscreen()
+     activate()
+     beep(510,.19,1260,'triangle')
+   }
+   return
+ }
  if(fullscreenTap===e.pointerId)requestGameFullscreen()
  fullscreenTap=null
 }
-cv.onpointercancel=()=>{fullscreenTap=null;held=false}
+cv.onpointercancel=()=>{facePress=fullscreenTap=null;held=false}
+cv.onlostpointercapture=()=>{facePress=null}
 cv.onpointerdown=e=>{
  if(rage&&state==="play")return
- if(state==='title'||state==='pause'||state==='lost')fullscreenTap=e.pointerId
+ if(state==='title'){
+   if(facePress!==null)return
+   point(e);facePointer=true
+   if(onMarc()){
+     facePress=e.pointerId
+     cv.setPointerCapture?.(e.pointerId)
+     resumeAudio();beep(260,.12,120,'triangle')
+   }
+   return
+ }
+ if(state==='pause'||state==='lost')fullscreenTap=e.pointerId
  point(e);if(state==='play'){if(!touchMode)held=true}else if(state==='upgrade'){if(mouse.y>215&&mouse.y<330)activate(Math.floor((mouse.x-100)/200))}else activate()}
 onpointerup=e=>{if(e?.pointerType!=='touch'&&fingers[1]===null)held=false}
 function aim(){
- if(state==='title')return .14
  if(crossing)return exitSide*Math.PI/2
  if(touchMode)return mobileAim()
  const x=mouse.x*1.5-hero.x,y=mouse.y*1.5-hero.y+18
@@ -2237,7 +2261,6 @@ function arena(style=0,doors=[],compactSign=false){
  box(x,y,131,17,boards[(i*7+j*j+5)%5]);box(x,y,131,1,'#ffebc556')
  box(x+11+j%4*12,y+6,43,1,'#a97a5128');box(x+66,y+13,49,1,'#ffebc555')
  }
- if(state==='title')for(let x of [100,550])for(let i=0;i<95;i++)box(x-i,100+i,144,1,'#fffada39')
  box(0,50,width,50,'#647786');box(0,100,width,6,'#473f4533')
  for(let x=0;x<width;x+=80){
  box(x+3,53,75,43,'#a0b7bc');box(x+5,53,72,8,'#d7e3de')
@@ -2270,7 +2293,6 @@ function arena(style=0,doors=[],compactSign=false){
  }
  for(let x of [30,width-30])for(let y of [126,height-34])plant(x,y)
  c.restore()
- if(state==='title')for(let [x,y] of blocks)desk(x,y)
 }
 function portal(side,open,exit){
  // Local x=0 is the outside seam, negative x points into the room.
@@ -2434,7 +2456,7 @@ function reflections(layout){
 const shadeAtlas=document.createElement('canvas')
 function cast(u){
  if(u.member||u.beam)return
- const s=u.k===3?1.28:state==='title'?1.13:1
+ const s=u.k===3?1.28:1
  c.save();c.translate(Math.round(u.x),Math.round(u.y)+3)
  c.transform(s,0,.39*s,-.33*s,0,0)
  c.globalAlpha=.27
@@ -3172,7 +3194,7 @@ function cel(u){
 function actor(u){
  if(u.armin)return drawProfessor(u)
  if(u.member){mech(u);return}
- const me=u===hero,col=me||u.friendly?mint:pal[u.k],s=u.k===3?1.28:state==='title'?1.13:1
+ const me=u===hero,col=me||u.friendly?mint:pal[u.k],s=u.k===3?1.28:1
  const a=me?(u.punch?.a??aim()):u.friendly&&u.moving?u.heading:Math.atan2(hero.y-u.y,hero.x-u.x),dir=u.roll>0?u.facing:(cos(a)<0?-1:1)
  c.save();c.translate(Math.round(u.x),Math.round(u.y));c.scale(s,s)
  oval(0,3,26,8,'#0e0d20aa');oval(0,3,20,5,col);oval(0,2,18,4,ink)
@@ -3219,10 +3241,89 @@ function title(s,y,size,col,x=400){
  c.font='900 '+size+'px monospace';c.textAlign='center';c.lineJoin='round';c.lineWidth=9;c.strokeStyle=ink;c.strokeText(s,x,y+5);c.strokeText(s,x,y);c.fillStyle='#65375d';c.fillText(s,x,y+5);c.fillStyle=col;c.fillText(s,x,y)
 }
 function button(s,y){box(286,y,228,48,ink);box(290,y+4,220,40,'#218d91');box(290,y+4,220,35,mint);label(s,400,y+28,18,ink)}
+// The menu uses the eight Marc expressions from the same sheet as the player.
+let menuHeads
+function bakeMenuHeads(){
+ const sheet=document.createElement('canvas')
+ sheet.width=80*8;sheet.height=112
+ const g=sheet.getContext('2d')
+ for(let i=0;i<8;i++){
+   const cx=[180,478,779,1081,179,478,779,1086][i]
+   g.drawImage(heads,cx-110,i<4?14:318,220,i===5?306:294,i*80+4,7,72,98)
+ }
+ // A stepped two-tone rim around the opaque pixels of each cutout.
+ const pixels=g.getImageData(0,0,sheet.width,sheet.height),data=pixels.data
+ const src=data.slice(),stride=sheet.width*4
+ for(let i=0;i<data.length;i+=4){
+   if(src[i+3]>=128){data[i+3]=255;continue}
+   data[i+3]=0
+   for(const d of [4,-4,stride,-stride,stride+4,-stride-4,stride-4,-stride+4]){
+     if(src[i+2*d+3]>=128){
+       const color=src[i+d+3]>=128?[21,16,42]:d>0?[83,255,218]:[255,80,127]
+       data.set(color,i);data[i+3]=255
+       break
+     }
+   }
+ }
+ g.putImageData(pixels,0,0)
+ return sheet
+}
+function menuPose(){
+ const size=Math.min(H,W*.84)
+ const dx=facePointer?Math.tanh((mouse.x*1.5-600)/size*2):0
+ const dy=facePointer?Math.tanh((mouse.y*1.5-375)/size*2):0
+ return {size,dx,dy,x:W/2+dx*size*.05,y:H/2+size*(.018*sin(time*2.7)+dy*.04)}
+}
+function onMarc(){
+ const {size,x,y}=menuPose()
+ return hyp((mouse.x*1.5+X-x)/(.29*size),(mouse.y*1.5+Y-y)/(.405*size))<=1
+}
+function tapHint(x,y,size){
+ const t=time%2.1,press=Math.max(0,1-Math.abs(t-1.42)*5)
+ c.save();c.translate(x+size*(.204-.041*press),y+size*(.123-.038*press))
+ c.rotate(-.54);c.scale(size/145,size/145)
+ if(press>0){
+   c.strokeStyle=mint;c.lineWidth=.85;c.beginPath();c.arc(0,0,4+10*(1-press),0,tau);c.stroke()
+ }
+ const rows=['..###........','..#ww#.......','..#ww#.......','..#ww#.......','..#ww####....','..#ww#ww###..','..#ww#ww#w###','###ww#ww#w#w#','#wwwwwwwwwww#','.#wwwwwwwwww#','..#wwwwwwwww#','...#wwwwwwws#','....#wwwwws#.','....#ssssss#.','....########.']
+ rows.forEach((row,j)=>[...row].forEach((v,i)=>{
+   if(v!=='.')box(i-4,j,1,1,v==='#'?ink:v==='w'?white:mint)
+ }))
+ c.restore()
+}
+function drawMenu(){
+ menuHeads??=bakeMenuHeads()
+ const {size,x,y,dx}=menuPose()
+ const over=facePointer&&onMarc(),pressed=over&&facePress!==null
+ const beat=time%6.4
+ const blink=(beat+1.6)%3.2
+ const frame=pressed?7:blink<.08?3:blink<.15?2:over?(blink<.53?5:blink<2.2?1:0):
+   beat<1.6?0:beat<2.8?1:beat<3.9?0:beat<4.8?4:beat<5.2?6:beat<5.65?5:1
+ box(0,0,W,H,'#0c0b22')
+ light(W/2,H/2,size*.94,'#50327dcc')
+ light(x,y,size*.58,over?'#15eac078':'#2e8cc450')
+ for(let i=0;i<54;i++){
+   const px=((i*.618)%1)*W,py=((i*.391+.985-time*.012)%1+1)%1*H
+   const r=2+Math.round(2*sin(time*2+i))
+   if(r<1)continue
+   const col=i%3?'#8f88d583':mint
+   box(px-r,py,2*r+2,2,col);box(px,py-r,2,2*r+2,col)
+ }
+ const scale=size/126*(1+.015*sin(time*3.4))*(over?1.064:1)
+ c.save();c.translate(x,y)
+ c.rotate(.033*sin(time*1.65)+dx*.135)
+ c.scale(scale*(pressed?1.12:1),scale*(pressed?.81:1))
+ c.drawImage(menuHeads,frame*80,0,80,112,-40,-56,80,112)
+ c.restore()
+ if(!over)tapHint(x,y,size)
+}
 function draw(){
+ cv.toggleAttribute('data-title',state==='title')
+ cv.toggleAttribute('data-face',state==='title'&&facePointer&&onMarc())
+ c.imageSmoothingEnabled=false
+ if(state==='title'){drawMenu();return}
  cv.toggleAttribute("data-playing",state==="play"&&!leave&&!rage)
- c.imageSmoothingEnabled=false;c.save();c.translate(X,Y);c.translate(Math.round((rand()-.5)*shake),Math.round((rand()-.5)*shake));
- if(state==='title'){c.scale(1.5,1.5);arena()}else{
+ c.save();c.translate(X,Y);c.translate(Math.round((rand()-.5)*shake),Math.round((rand()-.5)*shake));
  const [dx,dy]=sides[exitSide],px=dx*W,py=dy*(H-75)
  c.translate(-Math.round((crossing?.pan||0)*px),-Math.round((crossing?.pan||0)*py));office(blocks,theme,entry,door)
  if(crossing){
@@ -3235,8 +3336,7 @@ function draw(){
    for(const u of next.mobs)landingPad(u.x,u.y,(u.member?79:39)*1.3,u.tint||pal[u.k],crossing.pan-1)
    c.restore()
  }
- }
- if(state==='title'){light(400,265,154,'#52ffe737');hero.y=319}
+
  drawStains();enemies.forEach(warnings);cast(hero);enemies.forEach(cast);props.forEach(prop);drawWeapons(fresh,spent)
  ;[hero,...enemies].sort((a,b)=>a.y-b.y).forEach(u=>u.beam?drawArrival(u):actor(u))
  if(venue==='a40'||venue==='balcony')outdoorForeground(venue,hazards)
@@ -3262,10 +3362,7 @@ function draw(){
  if(rage&&state==="play"){drawRage();return}
  if(leave&&state==="play"){leaveCalendar();return}
  c.save();c.scale(1.5,1.5);hud();c.translate(X/1.5,Y/1.5)
- if(state==='title'){
- title('MARC',171,72,mint,277);title('VS',164,32,gold);title('TIM',171,72,pink,502)
- button('PLAY',346)
- }else if(state!=='play'){
+ if(state!=='play'){
  box(-X/1.5,50-Y/1.5,W/1.5,H/1.5-50,'#09091bd9')
  if(state==='upgrade'){
  title('UPGRADE',173,34,mint)
