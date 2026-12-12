@@ -182,7 +182,10 @@ function discard(){
  }
  spent.push({kind,x,y,sx:hero.x+hand.x,sy:hero.y+hand.y,a,t:0})
  equipped=null;pickupTime=0
- if(!fresh.length)fresh=placeWeapons(blocks,[...props,{x,y}],kind)
+ if(!fresh.length){
+   fresh=placeWeapons(blocks,[...props,{x,y}],kind)
+   for(const w of fresh)w.arrived=clock
+ }
  for(const p of fresh)p.inside=hyp(hero.x-p.x,hero.y-p.y)<38
  beep(190,.16,70,'triangle')
 }
@@ -218,6 +221,12 @@ function drawWeapons(list,discards){
  for(const p of list){
    const col=kit[p.kind].color,phase=time*3+p.x
    const y=p.y-22+4*sin(phase)
+   const flash=p.arrived===undefined?0:1-(clock-p.arrived)/.28
+   if(flash>0){
+     c.save();c.globalAlpha=flash
+     box(p.x-12,75-Y,24,y-75+Y,col+'55');box(p.x-2,75-Y,4,y-75+Y,white)
+     light(p.x,y,72,col+'dd');c.restore()
+   }
    oval(p.x,p.y,31,9,ink);oval(p.x,p.y,28,6,col);oval(p.x,p.y,23,4,'#293348')
    light(p.x,y,50,col+'80')
    icon(p.kind,p.x,y,-.28+.09*sin(phase),1.1)
@@ -251,7 +260,7 @@ function advancePunch(dt){
      if(vehicleAt(x,y,3))metalSparks(x,y)
      else chipCover(x,y+10,1)
    }else{
-     const target=enemies.find(u=>u.hp&&hyp(u.x-x,u.y-18-y)<(u.k===3?28:18))
+     const target=enemies.find(u=>!u.beam&&u.hp&&hyp(u.x-x,u.y-18-y)<(u.k===3?28:18))
      if(!target)continue
      if(target.friendly)angerTim(target)
      else damage(target,x,y,1)
@@ -338,7 +347,7 @@ function explode(q){
  burst(q.x,q.y,'#75402d',26);beep(110,.2,35,'sawtooth')
  for(const u of enemies){
    const dx=u.x-q.x,dy=u.y-30-q.y
-   if(!u.hp||hyp(dx,dy)>111)continue
+   if(u.beam||!u.hp||hyp(dx,dy)>111)continue
    let clear=true
    for(let i=1;i<10;i++)if(shotBlocked(q.x+dx*i/10,q.y+10+(dy+20)*i/10,1)){clear=false;break}
    if(clear)damage(u,u.x,u.y-30,kit[4].power)
@@ -1159,7 +1168,69 @@ function stationWeapons(track,avoid){
 function spawnCount(number,boss){
  return boss?5+Math.min(5,Math.floor(number/3)):Math.min(17,9+Math.floor(number/2))
 }
-function deploy(dt){
+// Incoming enemies count toward the room lock but join combat only after landing.
+const beamTime=.42
+function beamIn(u,delay=0){
+ u.beam=beamTime+delay
+ u.cd=Math.max(u.cd,u.beam+.38)
+}
+function landingPad(x,y,r,color,t){
+ c.save();c.translate(x,y);c.scale(1,.32)
+ oval(0,0,r,r,'#10173580')
+ c.strokeStyle=color;c.lineWidth=4
+ for(let j=0;j<4;j++){
+   const a=t*3+j*Math.PI/2
+   c.beginPath();c.arc(0,0,r,a,a+1.18);c.stroke()
+   box(cos(a)*(r+6)-3,sin(a)*(r+6)-3,6,6,white)
+ }
+ c.restore()
+}
+function drawArrival(u){
+ const t=1-u.beam/beamTime
+ const x=Math.round(u.x),y=Math.round(u.y)
+ const col=u.tint||pal[u.k],r=u.member?79:39,h=u.member?188:118
+ if(t<0)return landingPad(x,y,r*1.3,col,0)
+ const sky=75-Y,head=y-h
+ const scan=Math.min(1,Math.max(0,(t-.32)/.54))
+ const edge=t<.32?sky+(head-sky)*(t/.32)**2:head+(h+18)*scan
+ const power=Math.min(1,t*9,(1-t)*7)
+ c.save();c.beginPath();c.rect(-X,sky,W,H-75);c.clip()
+ landingPad(x,y,r*(1.3-.3*Math.min(1,t*4)),col,t)
+ c.save();c.globalAlpha=power
+ const width=Math.round(4+r*Math.sin(scan*Math.PI)*.82)
+ box(x-width,sky,width*2,edge-sky,col+'36')
+ box(x-3,sky,6,edge-sky,white)
+ for(let i=0;i<12;i++){
+   const a=i*2.4+t*2,d=(edge-sky)*((i*.618+t*1.9)%1)
+   box(x+cos(a)*r*.85,edge-d,3,Math.min(d,8+i%4*6),i%3?col:white)
+ }
+ c.restore()
+ if(scan>0){
+   // Reveal the live sprite from head to feet, one scan line at a time.
+   c.save();c.beginPath();c.rect(x-r-32,head,2*r+64,edge-head);c.clip()
+   actor(u)
+   for(let j=0;j<7;j++)box(x-r,edge-j*5,r*2,2,col+'77')
+   c.restore()
+ }
+ c.globalAlpha=power
+ light(x,edge,r*1.65,col+'cd')
+ box(x-width-9,edge-5,width*2+18,10,col)
+ box(x-width-3,edge-2,width*2+6,4,white)
+ for(let i=0;i<10;i++){
+   const a=i*2.4+t*5
+   box(x+cos(a)*width,edge+sin(a)*10-3,5,5,i%2?white:col)
+ }
+ c.restore()
+}
+function advanceArrival(u,dt){
+ u.beam=Math.max(0,u.beam-dt)
+ if(u.beam)return
+ const col=u.tint||pal[u.k]
+ burst(u.x,u.y-5,col,u.member?22:10)
+ beep(u.member?440:780,.1,165,'triangle')
+ u.landed=clock
+}
+function deploy(dt,delay=0){
  if(!reinforcements.length)return
  spawnTimer-=dt
  if(spawnTimer>0&&enemies.length)return
@@ -1169,7 +1240,7 @@ function deploy(dt){
  const v=reinforcements.pop()
  if(rating(v)<140&&enemies.length&&spawnTimer>-.65){reinforcements.push(v);return}
  v.cd=1.15+rand()*.45
- enemies.push(v);burst(v.x,v.y-18,pal[v.k],10)
+ beamIn(v,delay);enemies.push(v)
  spawnTimer=.49
 }
 function sceneArt(kind,layout,doors,fx){
@@ -1329,7 +1400,7 @@ function moveProps(dt){
    const decay=Math.exp(-dt*(v.kind==='chair'?2.1:3.1))
    v.vx*=decay;v.vy*=decay;v.spin+=speed*dt*.024
    if(speed>330)for(const u of enemies){
-     if(u.hp>0&&hyp(v.x-u.x,v.y-u.y)<39){
+     if(!u.beam&&u.hp>0&&hyp(v.x-u.x,v.y-u.y)<39){
        damage(u,v.x,v.y-15,2);v.vx*=-.32;v.vy*=-.32;break
      }
    }
@@ -1337,7 +1408,11 @@ function moveProps(dt){
 }
 function enter(room){
  venue=room.kind;hazards=room.hazards;reinforcements=room.waiting;spawnTimer=.69
- for(const u of room.mobs)if(u.member)portraitFor(u)
+ room.mobs.forEach((u,i)=>{
+   if(u.member)portraitFor(u)
+   if(!u.friendly)beamIn(u,i*.045)
+ })
+ for(const w of room.weapons)w.arrived=clock
  fresh=room.weapons;spent=[];pickupTime=0;props=room.items;routes=null;blocks=room.layout;enemies=room.mobs;theme=room.style
  state='play';delay=door=0;shots=[];dust=[];effects=[];stains=[];hero.inv=1.5
  entrySide=room.from;exitSide=room.to;[hero.x,hero.y]=landing(entrySide);hero.roll=hero.rest=0;hero.punch=null
@@ -1434,11 +1509,11 @@ function rageTick(dt){
    const [x,y]=[[110,573],[1090,585],[410,236],[790,237],[280,652],[915,653],[600,210],[210,458],[989,458]][i%9]
    reinforcements.push(unit(x+rand()*44-22,y+rand()*26-13,i%7===5?2:i%3===0?1:0))
  }
- for(let i=0;i<5;i++){spawnTimer=0;deploy(0)}
+ for(let i=0;i<5;i++){spawnTimer=0;deploy(0,i*.05)}
  fresh=[[312,542,1],[600,306,0],[888,542,2],[564,458,3]].map(([x,y,kind])=>({x,y,kind}))
  for(const w of fresh){
    if(hyp(hero.x-w.x,hero.y-w.y)<82)[w.x,w.y]=w.x<600?[105,587]:[1095,587]
-   impact(w.x,w.y-15,kit[w.kind].color,47)
+   w.arrived=clock
  }
  impact(tim.x,tim.y-60,pink,104);shake=7;beep(95,.45,35,'sawtooth')
 }
@@ -1612,6 +1687,7 @@ for(const el of document.querySelectorAll('[data-action]')){
 function mobileAim(){
  let best=.18,a=touchAngle
  for(const u of enemies){
+   if(u.beam)continue
    const dx=u.x-hero.x,dy=u.y-hero.y-14
    const target=Math.atan2(dy,dx)
    const error=Math.abs(Math.atan2(sin(target-touchAngle),cos(target-touchAngle)))
@@ -1984,6 +2060,7 @@ function shoot(u,a,s){
    life:venue==="station"?3.6:kind===1?.49:kind===4?1.12:2,bounces:kind===3?2:0,hits:kind===2?[]:null})
 }
 function touches(x,y,u){
+ if(u.beam)return false
  if(u.shield)return hyp(x-u.x,y-u.y+68)<80
  const boss=u.k===3
  return hyp(x-u.x,y-u.y+21)<(boss?45:33)||hyp(x-u.x,y-u.y+75*(boss?1.28:1))<(boss?43:33)
@@ -2042,13 +2119,14 @@ function tick(dt){
  }
  for(let u of enemies){
  if(u.hp<=0)continue
+ if(u.beam){advanceArrival(u,dt);continue}
  if(u.friendly){wanderTim(u,dt);continue}
  let a=Math.atan2(p.y-u.y,p.x-u.x),r=hyp(u.x-p.x,u.y-p.y),k=u.k
  let s=k===1?134:r>230?72:r<145?-52:0,b=sin(clock*2.2+u.phase)*71
  if(venue==='station'){
    const horizontal=blocks[0][2]>blocks[0][3]
    let drift=sin(clock*1.72+u.phase)*93
-   for(const v of enemies)if(u!==v){
+   for(const v of enemies)if(u!==v&&!v.beam){
      const delta=horizontal?u.x-v.x:u.y-v.y
      if(Math.abs(delta)<74)drift+=Math.sign(delta)*(74-Math.abs(delta))*2
    }
@@ -2064,15 +2142,15 @@ function tick(dt){
  for(let t=18;t<r;t+=18)if(blocked(u.x+cos(a)*t,u.y+sin(a)*t,14)){path=guidance(u);break}
  if(u.member){
    bossMotion(u,a,r,path,dt)
-   if(path===null&&r<43)hurt()
+   if(path===null&&r<43&&clock-(u.landed??-1)>.25)hurt()
    continue
  }
  let old=u.walk
  if(path!==null)move(u,cos(path)*dt*(k===1?145:90),sin(path)*dt*(k===1?145:90))
  else move(u,(cos(a)*s-sin(a)*b)*dt,(sin(a)*s+cos(a)*b)*dt)
  if(u.walk===old)move(u,-sin(a)*dt*70,cos(a)*dt*70)
- for(let v of enemies)if(v!==u){let l=hyp(u.x-v.x,u.y-v.y)||1;if(l<68)move(u,(u.x-v.x)/l*dt*55,(u.y-v.y)/l*dt*55)}
- if(path===null&&r<(k===3?42:30))hurt()
+ for(let v of enemies)if(v!==u&&!v.beam){let l=hyp(u.x-v.x,u.y-v.y)||1;if(l<68)move(u,(u.x-v.x)/l*dt*55,(u.y-v.y)/l*dt*55)}
+ if(path===null&&r<(k===3?42:30)&&clock-(u.landed??-1)>.25)hurt()
  if(u.cd<=0){
  if(k===2){let n=6;for(let i=0;i<n;i++)shoot(u,clock+i*2*Math.PI/n,138)}
  if(k!==2)for(let i=k===1?0:-1;i<=(k===1?0:1);i++)shoot(u,a+i*.23,160+Math.min(94,wave*5))
@@ -2092,7 +2170,7 @@ function tick(dt){
 }
 
 function damage(u,x,y,amount){
- if(u.friendly)return
+ if(u.beam||u.friendly)return
  if(u.shield)return weaken(u,x,y,amount)
  if(u.armin&&amount>=u.hp&&!u.dismissed){
    if(!leave){
@@ -2355,7 +2433,7 @@ function reflections(layout){
 }
 const shadeAtlas=document.createElement('canvas')
 function cast(u){
- if(u.member)return
+ if(u.member||u.beam)return
  const s=u.k===3?1.28:state==='title'?1.13:1
  c.save();c.translate(Math.round(u.x),Math.round(u.y)+3)
  c.transform(s,0,.39*s,-.33*s,0,0)
@@ -2730,7 +2808,7 @@ function outdoorTick(kind,h,dt){
      v.x+=v.dir*v.v*dt
      const y=outdoorLane(v.lane)
      for(const u of [hero,...enemies]){
-       if(!u.hp||v.hits.has(u)||Math.abs(u.x-v.x)>53||Math.abs(u.y-y)>32)continue
+       if(u.beam||!u.hp||v.hits.has(u)||Math.abs(u.x-v.x)>53||Math.abs(u.y-y)>32)continue
        v.hits.add(u)
        if(u===hero){if(u.roll<=0&&enemies.length)hurt()}
        else damage(u,u.x,y,1)
@@ -3147,11 +3225,20 @@ function draw(){
  if(state==='title'){c.scale(1.5,1.5);arena()}else{
  const [dx,dy]=sides[exitSide],px=dx*W,py=dy*(H-75)
  c.translate(-Math.round((crossing?.pan||0)*px),-Math.round((crossing?.pan||0)*py));office(blocks,theme,entry,door)
- if(crossing){c.save();c.translate(px,py);const next=crossing.room;office(next.layout,next.style,1,0,next.from,next.to,next.kind,next.hazards);next.items.forEach(prop);drawWeapons(next.weapons,[]);next.mobs.forEach(cast);next.mobs.forEach(actor);if(next.kind==='a40'||next.kind==='balcony')outdoorForeground(next.kind,next.hazards);c.restore()}
+ if(crossing){
+   c.save();c.translate(px,py)
+   const next=crossing.room
+   office(next.layout,next.style,1,0,next.from,next.to,next.kind,next.hazards)
+   next.items.forEach(prop)
+   if(next.kind==='a40'||next.kind==='balcony')outdoorForeground(next.kind,next.hazards)
+   c.globalAlpha=crossing.pan
+   for(const u of next.mobs)landingPad(u.x,u.y,(u.member?79:39)*1.3,u.tint||pal[u.k],crossing.pan-1)
+   c.restore()
+ }
  }
  if(state==='title'){light(400,265,154,'#52ffe737');hero.y=319}
  drawStains();enemies.forEach(warnings);cast(hero);enemies.forEach(cast);props.forEach(prop);drawWeapons(fresh,spent)
- ;[hero,...enemies].sort((a,b)=>a.y-b.y).forEach(actor)
+ ;[hero,...enemies].sort((a,b)=>a.y-b.y).forEach(u=>u.beam?drawArrival(u):actor(u))
  if(venue==='a40'||venue==='balcony')outdoorForeground(venue,hazards)
  drawEffects()
  for(let q of shots){
@@ -3169,7 +3256,7 @@ function draw(){
      oval(q.x,q.y,9,9,ink);oval(q.x,q.y,7,7,col);box(q.x-2,q.y-2,5,5,white)
    }
  }
- const captainOnScreen=enemies.find(u=>u.member)
+ const captainOnScreen=enemies.find(u=>u.member&&!u.beam)
  if(captainOnScreen)bossBar(captainOnScreen)
  c.restore()
  if(rage&&state==="play"){drawRage();return}
