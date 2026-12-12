@@ -1110,7 +1110,7 @@ function reset(){
  leave=null
  venue="office";hazards={};reinforcements=[];tour=[]
  resetTouch();touchAngle=0;shuffleCrew()
- equip(0);fresh=[];spent=[];pickupTime=0
+ equipped=null;fresh=[];spent=[];pickupTime=0
  entrySide=2;exitSide=0;props=[];routes=null;crossing=null;door=entry=theme=0;blocks=[[190,183],[610,183],[190,380],[610,380]]
  hero=unit(400,288,4);enemies=[unit(104,183,0),unit(696,183,1),unit(105,409,2),unit(695,409,0)]
  shots=[];dust=[];effects=[];stains=[];wave=1;score=shake=delay=clock=hero.cd=0
@@ -1143,7 +1143,7 @@ function platform(track,x,y){
 function stationWeapons(track,avoid){
  const choices=kit.map((_,i)=>i).filter(i=>i!==avoid)
  const spots=[]
- for(let y=233;y<=660;y+=40)for(let x=134;x<=1090;x+=44){
+ for(let y=233;y<=660;y+=40)for(let x=178;x<=1090;x+=44){
    if(platform(track,x,y)>0&&!overlaps([track],x,y,45))spots.push({x,y})
  }
  const picks=[]
