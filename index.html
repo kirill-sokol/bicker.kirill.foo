@@ -3405,7 +3405,7 @@ function chuckleFaces(){
  for(let i=0;i<4;i++){
    const x=i*72
    g.drawImage(heads,348,632,270,300,x,0,72,80)
-   if(i===1||i===3)g.drawImage(heads,1012,748,120,40,x+16,31,32,11)
+   if(i===1)g.drawImage(heads,1012,748,120,40,x+16,31,32,11)
    if(i>=2)g.drawImage(heads,436,1122,82,82,x+21,51,23,i===2?13:19)
  }
  return sheet
@@ -3413,7 +3413,8 @@ function chuckleFaces(){
 function laughingTim(t){
  chuckleSheet??=chuckleFaces()
  const phase=t%1.76,beat=phase%.36,ha=phase<1.44?sin(beat*Math.PI/.36):0
- const frame=ha>.77?3:ha>.23?2:phase>1.45?0:1
+ const blink=t%3.52
+ const frame=blink>=1.53&&blink<1.65?1:ha>.77?3:ha>.23?2:0
  const blue='#375777',rim='#78b3cd',shade='#1e324e'
  c.save();c.scale(4,4)
  // Trainers stay planted while the shoulders shake.
@@ -3423,15 +3424,13 @@ function laughingTim(t){
    box(x,-5,9,3,blue);box(x-1,-2,11,1,white);box(x+2,-5,4,1,mint)
  }
  c.translate(0,Math.round(ha*2))
- for(const s of [-1,1]){
-   c.save();c.scale(s,1)
-   box(5,-43,12,22,ink);box(14,-38,7,18,ink)
-   box(8,-41,8,19,blue);box(15,-36,4,13,blue)
-   box(16,-34,2,9,rim);box(15,-24,5,4,shade)
-   box(14,-21,6,6,ink);box(15,-20,4,4,'#e99872')
-   box(15,-20,3,2,'#ffcb94')
-   c.restore()
- }
+ // Only the resting arm hangs down. The opposite sleeve ends at the pointing cuff.
+ box(5,-43,12,22,ink);box(14,-38,7,18,ink)
+ box(8,-41,8,19,blue);box(15,-36,4,13,blue)
+ box(16,-34,2,9,rim);box(15,-24,5,4,shade)
+ box(14,-21,6,6,ink);box(15,-20,4,4,'#e99872')
+ box(15,-20,3,2,'#ffcb94')
+ box(-19,-38,10,16,ink);box(-17,-36,7,13,blue);box(-17,-34,2,8,rim)
  box(-15,-42,30,30,ink);box(-13,-40,26,26,blue)
  box(-13,-21,26,7,shade);box(-11,-17,22,2,blue)
  box(-10,-24,20,6,shade);box(-7,-25,14,6,blue)
