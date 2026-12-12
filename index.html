@@ -2930,11 +2930,11 @@ function activate(i){
 }
 const pads=[...document.querySelectorAll('.stick')]
 const fingers=[null,null],axes=[[0,0],[0,0]]
-let touchMode=false,touchAngle=0
+let touchMode=false,touchAngle=0,aimStart=null
 function releaseStick(i){
  fingers[i]=null;axes[i]=[0,0]
  if(pads[i])pads[i].firstElementChild.style.transform=''
- if(i===1)held=false
+ if(i===1){held=false;aimStart=null}
 }
 function resetTouch(){releaseStick(0);releaseStick(1)}
 const rotated={matches:false}
@@ -2986,22 +2986,25 @@ function localPoint(e,r){
 }
 function steer(i,e){
  const pad=pads[i],r=pad.getBoundingClientRect()
- const [x,y]=localPoint(e,r),dx=x-r.width/2,dy=y-r.height/2
+ const [x,y]=localPoint(e,r)
+ const [startX,startY]=i===1?localPoint(aimStart,r):[r.width/2,r.height/2]
+ const dx=x-startX,dy=y-startY
  const radius=r.width*.31,d=hyp(dx,dy),factor=radius/Math.max(radius,d)
  pad.firstElementChild.style.transform='translate('+dx*factor+'px,'+dy*factor+'px)'
  const strength=Math.min(1,Math.max(0,(d/radius-.16)/.84))
- const wx=dx,wy=dy
- const length=hyp(wx,wy)||1
- axes[i]=[wx/length*strength,wy/length*strength]
+ const length=d||1
+ axes[i]=[dx/length*strength,dy/length*strength]
  if(i===1){
    held=strength>0
-   if(held)touchAngle=Math.atan2(wy,wx)
+   if(held)touchAngle=Math.atan2(dy,dx)
  }
 }
 pads.forEach((pad,i)=>{
  pad.onpointerdown=e=>{
    if(launch||state!=='play'||fingers[i]!==null)return
    e.preventDefault();touchMode=true;fingers[i]=e.pointerId
+   // Let the thumb land anywhere on the aim stick before starting a shot.
+   if(i===1)aimStart={clientX:e.clientX,clientY:e.clientY}
    pad.setPointerCapture(e.pointerId);steer(i,e)
  }
  pad.onpointermove=e=>{if(fingers[i]===e.pointerId)steer(i,e)}
