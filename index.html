@@ -253,7 +253,8 @@ function advancePunch(dt){
    }else{
      const target=enemies.find(u=>u.hp&&hyp(u.x-x,u.y-18-y)<(u.k===3?28:18))
      if(!target)continue
-     damage(target,x,y,1)
+     if(target.friendly)angerTim(target)
+     else damage(target,x,y,1)
    }
    p.hit=true
    shake=Math.max(shake,2)
@@ -1107,7 +1108,7 @@ function bossBar(u){
  c.restore()
 }
 function reset(){
- leave=null
+ leave=rage=null
  venue="office";hazards={};reinforcements=[];tour=[]
  resetTouch();touchAngle=0;shuffleCrew()
  equipped=null;fresh=[];spent=[];pickupTime=0
@@ -1357,6 +1358,142 @@ function cross(dt){
    if((wave-1)%3===0){state='upgrade';resetTouch()}
  }
 }
+// Three facing pairs of workstations, with one movable chair per seat.
+function openingOffice(){
+ const layout=[],items=[]
+ function seat(x,y,turn){
+   const vertical=turn%2!==0,w=vertical?95:145,h=vertical?91:48
+   layout.push([x,y,w,h,'workstation',turn])
+   items.push({kind:'chair',x:x-sin(turn*Math.PI/2)*(w+42),y:y+cos(turn*Math.PI/2)*(h+38),
+     vx:0,vy:0,spin:turn*Math.PI/2})
+ }
+ for(const x of [193,1007]){seat(x,259,2);seat(x,355,0)}
+ seat(505,600,1);seat(695,600,-1)
+ const tim=Object.assign(unit(674,387,0),{friendly:true,cd:Infinity,stop:0,waypoint:0})
+ return {kind:'office',from:2,to:0,style:0,layout,items,hazards:{},mobs:[tim],waiting:[],weapons:[]}
+}
+function workstation(w,h,turn){
+ c.save();c.rotate(turn*Math.PI/2)
+ if(turn%2)[w,h]=[h,w]
+ box(-w,-h,2*w,2*h,'#533f42');box(3-w,3-h,2*w-6,2*h-9,'#b67750')
+ box(4-w,3-h,2*w-8,2*h-16,'#edc394');box(5-w,4-h,2*w-10,4,'#ffe0ab')
+ for(let j=0;j<5;j++)box(9-w,j*13-h+12,2*w-18,2,'#b8774b33')
+ for(const x of [-36,36]){
+   box(x-12,-15,24,10,'#495068');box(x-4,-28,8,18,ink)
+   box(x-34,-45,68,35,ink);box(x-31,-42,62,27,'#1c4962')
+   for(let j=0;j<5;j++)box(x-27,-39+5*j,12+(j*13+x+40)%36,2,[mint,white,gold][j%3])
+ }
+ box(-37,-1,74,22,'#604842');box(-35,0,70,19,'#ebecdd')
+ for(let j=0;j<3;j++)for(let i=0;i<10;i++)box(i*6-30,j*5+2,5,4,'#566078')
+ box(46,-1,27,24,'#32536f');oval(60,10,7,9,white);box(59,2,2,6,'#697986')
+ oval(-62,11,13,10,'#99614d');oval(-62,8,11,9,white);oval(-62,7,8,6,'#7f482f')
+ if(w>110){
+   plant(106,14);box(-126,-22,35,42,'#e3f6f7');box(-120,-16,23,5,'#29859a')
+   for(let j=0;j<4;j++)box(-120,-6+j*5,19,2,'#649797')
+ }
+ c.restore()
+}
+const stroll=[[692,269],[501,263],[402,406],[555,450],[778,433],[612,349]]
+function wanderTim(u,dt){
+ if((u.stop-=dt)>0)return
+ const [x,y]=stroll[u.waypoint],a=Math.atan2(y-u.y,x-u.x)
+ if(hyp(x-u.x,y-u.y)<4){
+   u.stop=.45+rand()*.65;u.waypoint=(u.waypoint+1)%stroll.length
+ }else{
+   u.heading=a
+   move(u,cos(a)*dt*70,sin(a)*dt*70)
+ }
+}
+function friendlyHeart(){
+ const y=-111+3*sin(clock*3)
+ for(const [j,w] of [3,5,5,4,3,2,1].entries()){
+   box(-w*2,y+2*j,w*4,2,mint)
+   if(!j)box(-2,y,4,2,ink)
+ }
+ box(-6,y+3,3,3,white)
+}
+let rage=null
+const rageDuration=2.16
+function angerTim(tim){
+ rage={tim,t:0}
+ held=false;resetTouch();shake=0
+ beep(230,.32,48,'sawtooth')
+}
+function rageTick(dt){
+ const {tim,t}=rage
+ rage.t+=dt
+ for(const [start,hz,end] of [[.33,90,240],[.72,122,57],[1.04,79,340],[1.12,154,42]]){
+   if(t<start&&rage.t>=start)beep(hz,.51,end,'sawtooth')
+ }
+ if(rage.t<rageDuration)return
+ rage=null
+ tim.friendly=false;tim.cd=1.1;tim.hit=.14
+ hero.punch=null;hero.inv=1.65
+ // Keep the original Tim and bring the other 29 in through the existing wave queue.
+ for(let i=0;i<29;i++){
+   const [x,y]=[[110,573],[1090,585],[410,236],[790,237],[280,652],[915,653],[600,210],[210,458],[989,458]][i%9]
+   reinforcements.push(unit(x+rand()*44-22,y+rand()*26-13,i%7===5?2:i%3===0?1:0))
+ }
+ for(let i=0;i<5;i++){spawnTimer=0;deploy(0)}
+ fresh=[[312,542,1],[600,306,0],[888,542,2],[564,458,3]].map(([x,y,kind])=>({x,y,kind}))
+ for(const w of fresh){
+   if(hyp(hero.x-w.x,hero.y-w.y)<82)[w.x,w.y]=w.x<600?[105,587]:[1095,587]
+   impact(w.x,w.y-15,kit[w.kind].color,47)
+ }
+ impact(tim.x,tim.y-60,pink,104);shake=7;beep(95,.45,35,'sawtooth')
+}
+// Bake five close-ups from Tim's actual expression sheet at a coarser pixel scale.
+let rageFaces
+function ragePortraits(){
+ const sheet=document.createElement('canvas')
+ sheet.width=450;sheet.height=100
+ const g=sheet.getContext('2d')
+ for(const [i,tile] of [15,8,12,14,13].entries()){
+   const cx=[168,468,769,1072,168,469,770,1073][tile-8]
+   g.drawImage(heads,cx-120,tile<12?632:941,270,300,i*90,0,90,100)
+ }
+ return sheet
+}
+function drawRage(){
+ const {tim,t}=rage
+ const frame=t<.21?0:t<.4?1:t<.75?2:t<1.06?3:4
+ const zoom=1-Math.pow(Math.max(0,1-t/.43),3),shout=frame===4
+ const push=shout?Math.min(1,(t-1.06)*8):0
+ const fade=Math.min(1,(rageDuration-t)*6)
+ c.save();c.globalAlpha=fade*zoom
+ box(0,0,W,H,'#360d27')
+ c.translate(W/2,H/2)
+ const radius=hyp(W,H)
+ light(0,0,radius*.57,'#ff4322ff')
+ for(let i=0;i<82;i++){
+   c.save();c.rotate(i*tau/82+.025*sin(i*163))
+   const start=H*(.26+.26*((i*.618+t*(shout?2.7:1))%1))
+   const wide=i%4?9:35
+   c.fillStyle=['#bc2140','#f54129','#ff9e38','#771231'][i%4]
+   c.beginPath();c.moveTo(start,0);c.lineTo(radius,-wide*4);c.lineTo(radius,wide*4);c.fill()
+   if(i%3===0)box(start+42,0,Math.floor(radius*.3),4,'#ffe8a6')
+   c.restore()
+ }
+ c.globalAlpha=fade
+ const shakeX=shout?8:frame===3?4:1
+ c.translate((tim.x-600)*(1-zoom)+sin(91*t)*shakeX,(tim.y-80-375)*(1-zoom)+cos(83*t)*shakeX)
+ const size=90+(H*.92-90)*zoom+H*(.13*t+.34*push)
+ c.scale(size/100,size/100)
+ rageFaces??=ragePortraits()
+ c.drawImage(rageFaces,frame*90,0,90,100,-45,-50,90,100)
+ if(frame>=2){
+   const intensity=frame===2?.35:frame===3?.65:1
+   c.globalAlpha=fade*intensity
+   c.globalCompositeOperation='screen'
+   for(const x of [-14,11]){
+     light(x,-3,13,'#ff1407fb')
+     box(x-3,-4,6,2,'#fff4c2')
+     if(shout)box(x-27,-4,54,1,'#ff782975')
+   }
+ }
+ c.restore()
+}
+
 function startRun(search=globalThis.location?.search){
  reset()
  const level=new URLSearchParams(search).get('level')?.trim().toLowerCase()
@@ -1366,7 +1503,11 @@ function startRun(search=globalThis.location?.search){
  // Start a fresh roster at the requested depth without generating skipped rooms.
  nextBossRoom+=wave-1
  bossIndex=Math.floor((wave-1)*2/3)
- enter(generateRoom(wave,2,named?level:undefined))
+ if(wave===1&&!named){
+   nextBossRoom=2
+   enter(openingOffice())
+   hero.x=477;hero.y=412;hero.inv=0
+ }else enter(generateRoom(wave,2,named?level:undefined))
 }
 function activate(i){
  resumeAudio()
@@ -1487,7 +1628,7 @@ onkeydown=e=>{
  action(k)
 }
 function action(k){
- if(leave)return
+ if(leave||rage)return
  if(k==='KeyE'&&state==='play'&&!crossing){
    for(const v of props)if(hyp(v.x-hero.x,v.y-hero.y)<82&&!blocked((v.x+hero.x)/2,(v.y+hero.y)/2,4)){
      kick(v,touchMode?(held?aim():Math.atan2(v.y-hero.y,v.x-hero.x)):Math.atan2(mouse.y*1.5-v.y,mouse.x*1.5-v.x),790)
@@ -1533,6 +1674,7 @@ cv.onpointerup=e=>{
 }
 cv.onpointercancel=()=>{fullscreenTap=null;held=false}
 cv.onpointerdown=e=>{
+ if(rage&&state==="play")return
  if(state==='title'||state==='pause'||state==='lost')fullscreenTap=e.pointerId
  point(e);if(state==='play'){if(!touchMode)held=true}else if(state==='upgrade'){if(mouse.y>215&&mouse.y<330)activate(Math.floor((mouse.x-100)/200))}else activate()}
 onpointerup=e=>{if(e?.pointerType!=='touch'&&fingers[1]===null)held=false}
@@ -1565,6 +1707,7 @@ function coverSections(block){
 }
 const porcelain={hp:4,colors:['#efffff','#9ed8e5','#5fabca']}
 const breakable={
+ workstation:{hp:6,colors:['#efc593','#486475','#85eddb']},
  cabinet:{hp:6,colors:['#b9d1da','#567484','#71a960']},
  bay:{hp:4,colors:['#d8edf8','#315571','#ad7351']},
  table:{hp:5,colors:['#edc691','#6f4939','#4bbfd3']},
@@ -1588,7 +1731,7 @@ function chipCover(x,y,power){
  marks.push([x,y,previous])
  const broken=block.damage>=hp,glass=kind==='glass'
  const wet=material===porcelain
- if(wet||kind==='bay'||kind==='table'||(kind==='coffee'&&!block[5])){
+ if(wet||kind==='workstation'||kind==='bay'||kind==='table'||(kind==='coffee'&&!block[5])){
    const spray=wet?['#6bcfff','#e3ffff']:['#ffb035','#fff89e']
    for(let i=0;i<(broken?26:6);i++){
      dust.push({x:broken?cx:x,y:broken?cy-14:y-10,vx:(rand()-.5)*270,vy:-90-rand()*260,
@@ -1851,6 +1994,7 @@ function hurt(){
  if(!hero.hp){resetTouch();state='lost'}
 }
 function tick(dt){
+ if(rage){rageTick(dt);return}
  if(leave){
    const {u,elapsed}=leave
    leave.elapsed+=dt
@@ -1887,6 +2031,7 @@ function tick(dt){
  if(held)trigger()
  }
  advancePunch(dt)
+ if(rage)return
  if(p.moving)for(const v of props){
    if(hyp(v.x-p.x,v.y-p.y)<35&&hyp(v.vx,v.vy)<300)
      kick(v,p.roll>0?Math.atan2(p.dy,p.dx):Math.atan2(v.y-p.y,v.x-p.x),p.roll>0?690:p.speed+35)
@@ -1897,6 +2042,7 @@ function tick(dt){
  }
  for(let u of enemies){
  if(u.hp<=0)continue
+ if(u.friendly){wanderTim(u,dt);continue}
  let a=Math.atan2(p.y-u.y,p.x-u.x),r=hyp(u.x-p.x,u.y-p.y),k=u.k
  let s=k===1?134:r>230?72:r<145?-52:0,b=sin(clock*2.2+u.phase)*71
  if(venue==='station'){
@@ -1946,6 +2092,7 @@ function tick(dt){
 }
 
 function damage(u,x,y,amount){
+ if(u.friendly)return
  if(u.shield)return weaken(u,x,y,amount)
  if(u.armin&&amount>=u.hp&&!u.dismissed){
    if(!leave){
@@ -2095,11 +2242,12 @@ function recess(x,y){
  box(1,1,16,16,'#123b5a');box(5,5,8,8,mint)
  c.restore()
 }
-function furniture([x,y,w,h,kind]){
+function furniture([x,y,w,h,kind,turn]){
  if(kind==='void'){recess(x,y);return}
  c.save();c.translate(x,y)
  box(-w+5,-h+6,w*2,h*2,'#48384645')
- if(kind==='glass'){
+ if(kind==='workstation')workstation(w,h,turn)
+ else if(kind==='glass'){
    box(-w,-h,2*w,2*h,'#466475')
    box(2-w,2-h,2*w-4,2*h-4,'#abd4dc')
    if(w>h){
@@ -2946,8 +3094,8 @@ function cel(u){
 function actor(u){
  if(u.armin)return drawProfessor(u)
  if(u.member){mech(u);return}
- const me=u===hero,col=me?mint:pal[u.k],s=u.k===3?1.28:state==='title'?1.13:1
- const a=me?(u.punch?.a??aim()):Math.atan2(hero.y-u.y,hero.x-u.x),dir=u.roll>0?u.facing:(cos(a)<0?-1:1)
+ const me=u===hero,col=me||u.friendly?mint:pal[u.k],s=u.k===3?1.28:state==='title'?1.13:1
+ const a=me?(u.punch?.a??aim()):u.friendly&&u.moving?u.heading:Math.atan2(hero.y-u.y,hero.x-u.x),dir=u.roll>0?u.facing:(cos(a)<0?-1:1)
  c.save();c.translate(Math.round(u.x),Math.round(u.y));c.scale(s,s)
  oval(0,3,26,8,'#0e0d20aa');oval(0,3,20,5,col);oval(0,2,18,4,ink)
  if(u.roll<=0&&u.inv>.08&&sin(time*38)>0)c.globalAlpha=.55
@@ -2959,7 +3107,8 @@ function actor(u){
    c.drawImage(flash,cel(u)*cell,spriteRow(u)*cell,cell,cell,-80,-136,160,160)
  }
  c.restore()
- if(me&&!equipped&&u.roll<=0)drawFists(a)
+ if(u.friendly)friendlyHeart()
+ else if(me&&!equipped&&u.roll<=0)drawFists(a)
  else if(u.roll<=0){
    bottle(u,a)
    if(u.fire>.03){
@@ -2969,7 +3118,7 @@ function actor(u){
      c.restore()
    }
  }
- if(!me&&state!=='title'){let m=[1,1,2,bossHP][u.k];box(-16,10,32,5,ink);box(-15,11,Math.ceil(30*u.hp/m),3,col)}
+ if(!me&&!u.friendly&&state!=='title'){let m=[1,1,2,bossHP][u.k];box(-16,10,32,5,ink);box(-15,11,Math.ceil(30*u.hp/m),3,col)}
  c.restore()
 }
 function hud(){
@@ -2993,7 +3142,7 @@ function title(s,y,size,col,x=400){
 }
 function button(s,y){box(286,y,228,48,ink);box(290,y+4,220,40,'#218d91');box(290,y+4,220,35,mint);label(s,400,y+28,18,ink)}
 function draw(){
- cv.toggleAttribute("data-playing",state==="play"&&!leave)
+ cv.toggleAttribute("data-playing",state==="play"&&!leave&&!rage)
  c.imageSmoothingEnabled=false;c.save();c.translate(X,Y);c.translate(Math.round((rand()-.5)*shake),Math.round((rand()-.5)*shake));
  if(state==='title'){c.scale(1.5,1.5);arena()}else{
  const [dx,dy]=sides[exitSide],px=dx*W,py=dy*(H-75)
@@ -3023,6 +3172,7 @@ function draw(){
  const captainOnScreen=enemies.find(u=>u.member)
  if(captainOnScreen)bossBar(captainOnScreen)
  c.restore()
+ if(rage&&state==="play"){drawRage();return}
  if(leave&&state==="play"){leaveCalendar();return}
  c.save();c.scale(1.5,1.5);hud();c.translate(X/1.5,Y/1.5)
  if(state==='title'){
