@@ -119,12 +119,14 @@ function fitWorld(width,height){
    crossing.x+=sides[exitSide][0]*(X-oldX)
    crossing.y+=sides[exitSide][1]*(Y-oldY)
  }
+ if(crossing?.room.kind==='stefan')reflowReview(crossing.room.layout,[...crossing.room.mobs,...crossing.room.weapons])
  if(hero&&state!=='title'){
    for(const v of props){
      v.x=Math.max(55-X,Math.min(1145+X,v.x))
      v.y=Math.max(197-Y,Math.min(678+Y,v.y))
    }
    for(const u of [hero,...enemies])if(!crossing)move(u,0,0)
+   if(venue==='stefan')reflowReview(blocks,[hero,...enemies,...fresh])
  }
 }
 // East, south, west, north. Coordinates are relative to the original office.
@@ -1757,12 +1759,16 @@ function reviewer(){
  return Object.assign(unit(600,445,3),{reviewer:true,member,hp:48,maxHP:48,cd:1.55,
    tint:'#ff693a',zones:[],volley:0,thread:0,snippet:0})
 }
-const badCode=['if (x = 1)','catch {}','while (1)','x == NaN','a = a','throw 42','return NaN','sleep(999)']
+const badCode=['tim++','as any','i <= count','new Tim()','test.skip','if (ok=1)','tim = tim','// TODO AI','while (1)','catch {}','1 / 0','spawn(i--)']
 const nitpicks=[
- ['Tiny nit. Could we split','this into three smaller','MRs and then squash the','whole thing back down?'],
- ['Can we add a unit test','for the test helper that','checks if the other tests','are actually testing?'],
- ['I left a quick thought','in the previous thread.','See also my next comment','on the same line.'],
- ['One last thing. Please','rename tmp to temp for','clarity. Actually, tmp','was probably better.']
+ ['LGTM! I asked the AI','to review the diff.','It said "Sure, paste','the diff here."'],
+ ['Fixed infinite Tims.','I told Cursor to cap','them at one. Why are','you counting from zero?'],
+ ['All tests green now!','Copilot added .skip','to the red ones. Pretty','sure it caches them.'],
+ ['Great work on the CSS!','Love the new colors.','Wait, are green and red','just how GitLab looks?'],
+ ['Asked for a single Tim.','It made a singleton.','We now spawn the same','Tim 800 times. Ship it.'],
+ ['AI says this is safe.','I opened a fresh chat','and asked again. Two','approvals, merging now.'],
+ ['Quick fix for the lag.','I hid the extra Tims','with CSS. Can someone','check why I still die?'],
+ ['Please remove this','before merging. Oops,','that was the last line','of the prompt. LGTM!']
 ]
 function reviewTick(u,dt){
  const hot=u.hp<=u.maxHP/2,pace=hot?1.24:1
@@ -1790,6 +1796,12 @@ function advanceReview(q,dt){
  q.age+=dt;q.x+=dt*q.vx;q.y+=dt*q.vy
  const s=reviewScale(q),w=q.w*s/2,h=q.h*s/2
  if(q.x+w<-X||q.x-w>1200+X||q.y+h<75-Y||q.y-h>750+Y)return false
+ for(const [x,y,hw,hh,kind] of blocks){
+   if(kind!=='widget'||Math.abs(q.x-x)>hw+w||Math.abs(q.y+10-y)>hh+h)continue
+   const hitX=Math.max(x-hw,Math.min(x+hw,q.x)),hitY=Math.max(y-hh,Math.min(y+hh,q.y+10))
+   chipCover(hitX,hitY,q.thread?2:1)
+   return false
+ }
  if(!crossing&&hero.inv<=0&&hyp(Math.max(0,Math.abs(q.x-hero.x)-w),Math.max(0,Math.abs(q.y-hero.y+10)-h))<11){
    burst(q.x,q.y,'#fc6d26',10);hurt();return false
  }
@@ -1931,7 +1943,67 @@ function reviewPage(w,h){
  }
  return page
 }
-function reviewBackground(){
+// Page pixels to world space. As with other cover the collision plane is 10px
+// below the visible surface. Stable slot IDs preserve holes across resizes.
+function reviewSlots(){
+ const right=W-30,mid=Math.round((246+right)/2)
+ return [
+   [12,178,194,41], [right-115,104,115,35], [right-210,198,200,28],
+   [300,348,246,26], [mid+54,426,268,26], [mid+54,556,260,26]
+ ].map(([x,y,w,h],i)=>[x-X+w/2,85-Y+y+h/2,w/2,h/2,'widget',i])
+}
+function reflowReview(layout,actors){
+ const slots=reviewSlots()
+ for(const b of layout){
+   const [x,y]=slots[b[5]],dx=x-b[0],dy=y-b[1]
+   for(const p of b.marks||[]){p[0]+=dx;p[1]+=dy}
+   b[0]=x;b[1]=y
+ }
+ for(const p of actors){
+   const b=layout.find(b=>insideBlock(b,p.x,p.y,15))
+   if(!b)continue
+   const gap=b[3]+16
+   const options=[b[1]-gap,b[1]+gap,b[1]+gap+80]
+   const y=options.filter(y=>y>=240-Y&&y<=677+Y&&!overlaps(layout,p.x,y,15))
+     .sort((a,b)=>Math.abs(a-p.y)-Math.abs(b-p.y))[0]
+   if(y!==undefined)p.y=y
+ }
+}
+// The intact page is already painted. Bevel only the tiles that can take a hit.
+function drawReviewCover(layout,slots){
+ for(const [cx,cy,w,h,,id] of slots){
+   const tile=layout.find(b=>b[5]===id),d=tile?.damage||0
+   const W=w*2,H=h*2,rim=id===3?'#ae5267':id>3?'#37856d':'#4a5492'
+   c.save();c.translate(cx-w,cy-h-10)
+   if(!tile){
+     box(0,0,W,H,'#e4e3ec');box(0,0,W,3,'#b3b0c5')
+     box(0,3,3,H-3,'#cbc9da');box(3,H-2,W-3,2,'#faf9ff')
+     for(let i=8;i<W-8;i+=13)box(i,6,6,2,'#cac9d8')
+     c.restore();continue
+   }
+   box(2,H,W-4,4,'#29244238');box(2,H-2,W-4,4,rim)
+   for(const x of [0,W-2])box(x,2,2,H-4,rim)
+   box(2,0,W-4,2,rim);box(3,2,W-6,2,'#ffffffaa')
+   for(const x of [3,W-7])box(x,H-7,4,4,rim)
+   if(d){
+     c.beginPath();c.rect(0,0,W,H);c.clip()
+     // Expand a missing patch around each hit with flickering RGB scan lines.
+     for(const [a,b,previous] of tile.marks){
+       const x=Math.max(9,Math.min(W-9,a-cx+w)),y=Math.max(6,Math.min(H-6,b-cy+h))
+       const size=d-previous
+       for(let j=-size;j<=size;j++){
+         const k=(j+5)*17+id*13+previous
+         const len=8+size*5+k%7,x0=x-(len>>1)+k%11-5,y0=y+4*j
+         box(x0,y0,len,4,'#34314d')
+         box(x0-4,y0,6,3,'#fa577f');box(x0+len,y0,5,3,'#25e3ef')
+         if((Math.floor(time*6)+k)%4===0)box(x0+3,y0,len+6,1,'#dddafe')
+       }
+     }
+   }
+   c.restore()
+ }
+}
+function reviewBackground(layout){
  const h=H-75
  if(reviewLayer?.width!==W||reviewLayer.height!==h)reviewLayer=reviewPage(W,h)
  c.drawImage(reviewLayer,-X,75-Y)
@@ -1941,6 +2013,7 @@ function reviewBackground(){
    const a=j*Math.PI/4
    box(x+7*cos(a)-1,y+7*sin(a)-1,3,3,(Math.floor(time*8)+8-j)%8<3?'#4374bb':'#abc8f1')
  }
+ drawReviewCover(layout,reviewSlots())
 }
 
 let reviewerSheet
@@ -2485,7 +2558,7 @@ function deploy(dt,delay=0){
  spawnTimer=.49
 }
 function sceneArt(kind,layout,doors,fx){
- if(kind==='stefan')reviewBackground()
+ if(kind==='stefan')reviewBackground(layout)
  else if(kind==='tank')battlefieldArt(layout,doors)
  else if(kind==='mika')voxelArt(layout,doors)
  else if(kind==='pisa')pisaArt(layout,doors)
@@ -2511,7 +2584,8 @@ function generateRoom(number,from=2,kind=nextVenue(number)){
    return {kind,from,to,layout,mobs:voxelBoss(from),waiting:[],style,items,hazards:{},weapons}
  }else if(kind==='pisa'||kind==='tank'||kind==='stefan'){
    if(kind==='pisa'){layout.push(...pisaLayout(flip));mobs.push(professor())}
-   else mobs.push(kind==='tank'?tankBoss():reviewer())
+   else if(kind==='stefan'){layout.push(...reviewSlots());mobs.push(reviewer())}
+   else mobs.push(tankBoss())
    nextBossRoom=number+1+Math.floor(rand()*2)
    return {kind,from,to,layout,mobs,waiting:[],style,items,hazards:{},weapons:placeWeapons(layout,items,equipped?.kind)}
  }else if(kind==='balcony'||kind==='a40')layout.push(...outdoorLayout(kind,flip))
@@ -3084,6 +3158,7 @@ function coverSections(block){
 }
 const porcelain={hp:4,colors:['#efffff','#9ed8e5','#5fabca']}
 const breakable={
+ widget:{hp:4,colors:['#845aca','#fc6d26','#476dc0']},
  workstation:{hp:6,colors:['#efc593','#486475','#85eddb']},
  cabinet:{hp:6,colors:['#b9d1da','#567484','#71a960']},
  bay:{hp:4,colors:['#d8edf8','#315571','#ad7351']},
@@ -3154,7 +3229,7 @@ function drawDamage(layout){
    box(x+3,y-2,2,2,'#ffffffaa')
  }
  for(const block of layout){
-   if(!block.marks||block[4]==='tower')continue
+   if(!block.marks||block[4]==='tower'||block[4]==='widget')continue
    const [cx,cy,w,h,kind]=block,glass=kind==='glass',vertical=h>w
    const top=cy-h-(glass&&!vertical?23:0)
    c.save();c.beginPath();c.rect(cx-w,top,w*2,cy+h-top);c.clip()
