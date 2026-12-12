@@ -1429,8 +1429,8 @@ function rageTick(dt){
  rage=null
  tim.friendly=false;tim.cd=1.1;tim.hit=.14
  hero.punch=null;hero.inv=1.65
- // Keep the original Tim and bring the other 29 in through the existing wave queue.
- for(let i=0;i<29;i++){
+ // Keep the original Tim and bring the other 15 in through the existing wave queue.
+ for(let i=0;i<15;i++){
    const [x,y]=[[110,573],[1090,585],[410,236],[790,237],[280,652],[915,653],[600,210],[210,458],[989,458]][i%9]
    reinforcements.push(unit(x+rand()*44-22,y+rand()*26-13,i%7===5?2:i%3===0?1:0))
  }
