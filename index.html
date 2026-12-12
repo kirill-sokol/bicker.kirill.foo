@@ -151,6 +151,7 @@ const kit=[
 ]
 let equipped=null,fresh=[],spent=[],pickupTime=0
 function equip(kind){
+ if(hero)hero.punch=null
  equipped={kind,left:kit[kind].size,wait:0}
 }
 function placeWeapons(layout,items,avoid){
@@ -180,7 +181,7 @@ function discard(){
    }
  }
  spent.push({kind,x,y,sx:hero.x+hand.x,sy:hero.y+hand.y,a,t:0})
- equipped=null;pickupTime=0;held=false
+ equipped=null;pickupTime=0
  if(!fresh.length)fresh=placeWeapons(blocks,[...props,{x,y}],kind)
  for(const p of fresh)p.inside=hyp(hero.x-p.x,hero.y-p.y)<38
  beep(190,.16,70,'triangle')
@@ -226,8 +227,49 @@ function drawWeapons(list,discards){
    }
  }
 }
+const punchPeriod=.56,punchReach=61
+function punchPose(p,t){
+ // Pull back, sweep across the aim line, then fold back into guard.
+ const sweep=Math.max(0,Math.min(1,(t-.07)/.16))
+ const extension=sin(Math.PI*sweep)
+ const wind=Math.min(1,t/.07)*Math.max(0,1-sweep*2)
+ const settle=Math.max(0,1-(t-.23)/.17)
+ return {angle:p.a+p.side*(.78+.38*wind-1.56*sweep*settle),
+   reach:25-7*wind+(punchReach-25)*extension}
+}
+function advancePunch(dt){
+ const p=hero.punch
+ if(!p)return
+ p.t+=dt
+ if(p.t>=punchPeriod||hero.roll>0){hero.punch=null;return}
+ if(p.hit||p.t<.10||p.t>.20)return
+ const {angle,reach}=punchPose(p,p.t)
+ // Trace from the shoulder to the knuckles so a hook can't reach through cover.
+ for(let d=5;d<=reach+9;d+=4){
+   const x=hero.x+cos(angle)*d,y=hero.y-18+sin(angle)*d
+   if(shotBlocked(x,y+10,3)){
+     if(vehicleAt(x,y,3))metalSparks(x,y)
+     else chipCover(x,y+10,1)
+   }else{
+     const target=enemies.find(u=>u.hp&&hyp(u.x-x,u.y-18-y)<(u.k===3?28:18))
+     if(!target)continue
+     damage(target,x,y,1)
+   }
+   p.hit=true
+   shake=Math.max(shake,2)
+   burst(x,y,mint,9);beep(132,.1,49,'triangle')
+   break
+ }
+}
 function trigger(){
- if(!equipped)return
+ if(!equipped){
+   if(hero.punch)return
+   hero.hand=-(hero.hand||-1)
+   hero.punch={a:aim(),side:hero.hand,t:0,hit:false}
+   hero.focus=.32
+   beep(310,.12,72,'triangle')
+   return
+ }
  const clip=equipped,slot=clip.kind,w=kit[slot]
  if(!clip.left||clip.wait>0)return
  const n=hero.count+(slot===1?6:0),angle=aim()
@@ -347,10 +389,57 @@ function advanceShot(q,dt){
  }
  return true
 }
+function fist(x,y,angle,side){
+ c.save();c.translate(x,y);c.rotate(angle);c.scale(1,side)
+ box(-12,-9,21,19,ink);box(-7,-12,16,24,ink);box(8,-8,5,16,ink)
+ box(-9,-6,16,13,'#c77350');box(-5,-9,12,17,'#f5a46f')
+ for(let j=0;j<3;j++){
+   box(2,-8+j*6,8,5,'#ffcb94');box(7,-8+j*6,3,2,'#fff1c8')
+ }
+ box(-7,1,7,9,'#a85749');box(-6,2,6,6,'#ffbe89')
+ box(-12,-7,4,14,mint);box(-12,4,4,3,'#29889b')
+ c.restore()
+}
+function drawFists(a){
+ const p=hero.punch
+ c.save();c.translate(0,-18)
+ if(p&&p.t>.085&&p.t<.32){
+   c.save()
+   for(let j=0;j<18;j++){
+     const t=p.t-j*.006
+     if(t<.085||t>.23)continue
+     const {angle,reach}=punchPose(p,t)
+     c.globalAlpha=(1-j/18)*.77
+     const x=cos(angle),y=sin(angle)
+     box(x*reach-5,y*reach-5,10,10,mint)
+     box(x*(reach+9)-2,y*(reach+9)-2,5,5,white)
+   }
+   c.restore()
+ }
+ for(const side of [-1,1]){
+   const {angle,reach}=p?.side===side?punchPose(p,p.t):
+     {angle:a+side*.78,reach:25+2*sin(clock*6+side)}
+   const x=reach*cos(angle),y=reach*sin(angle)
+   const sx=-side*11*sin(a),sy=side*9*cos(a)
+   for(let j=0;j<=9;j++){
+     const t=j/9,bend=sin(t*Math.PI)*(punchReach-reach)*.24*side
+     const bx=sx+(x-sx)*t-bend*sin(a),by=sy+(y-sy)*t+bend*cos(a)
+     box(bx-7,by-7,14,14,ink)
+     box(bx-5,by-5,10,10,j<5?clothes[4][1]:'#e39768')
+   }
+   fist(x,y,angle,side)
+ }
+ c.restore()
+}
 function kitHud(){
  box(4,3,259,42,'#20203a')
  if(!equipped){
-   label('EMPTY',132,30,17,pink)
+   const p=hero.punch,ready=p?p.t/punchPeriod:1
+   const jab=p?Math.max(0,1-Math.abs(p.t-.15)/.1):0
+   light(42,25,34,'#53ffda55')
+   fist(31,21+2*sin(clock*5),-.7,-1);fist(52+jab*10,27-6*jab,-.35,1)
+   label('FISTS',84,20,14,mint,'left');label('∞',255,23,23,white,'right')
+   box(84,28,170,9,'#383855');box(84,28,Math.round(170*ready),9,mint)
    return
  }
  const {kind,left}=equipped,w=kit[kind],kick=Math.max(0,hero.fire)/.12
@@ -1250,7 +1339,7 @@ function enter(room){
  for(const u of room.mobs)if(u.member)portraitFor(u)
  fresh=room.weapons;spent=[];pickupTime=0;props=room.items;routes=null;blocks=room.layout;enemies=room.mobs;theme=room.style
  state='play';delay=door=0;shots=[];dust=[];effects=[];stains=[];hero.inv=1.5
- entrySide=room.from;exitSide=room.to;[hero.x,hero.y]=landing(entrySide);hero.roll=hero.rest=0
+ entrySide=room.from;exitSide=room.to;[hero.x,hero.y]=landing(entrySide);hero.roll=hero.rest=0;hero.punch=null
  entry=wave===1?0:1;crossing=null
  beep(320,.3,960)
 }
@@ -1453,7 +1542,7 @@ function aim(){
  if(touchMode)return mobileAim()
  const x=mouse.x*1.5-hero.x,y=mouse.y*1.5-hero.y+18
  let a=Math.atan2(y,x)
- if(hyp(x,y)>55)for(let i=0;i<6;i++)a=Math.atan2(y-9*sin(a),x-22*cos(a))
+ if(equipped&&hyp(x,y)>55)for(let i=0;i<6;i++)a=Math.atan2(y-9*sin(a),x-22*cos(a))
  return a
 }
 function direction(){if(fingers[0]!==null)return axes[0];return [(+!!keys.KeyD)-!!keys.KeyA,(+!!keys.KeyS)-!!keys.KeyW]}
@@ -1797,6 +1886,7 @@ function tick(dt){
  move(p,x/d*p.speed*dt,y/d*p.speed*dt)
  if(held)trigger()
  }
+ advancePunch(dt)
  if(p.moving)for(const v of props){
    if(hyp(v.x-p.x,v.y-p.y)<35&&hyp(v.vx,v.vy)<300)
      kick(v,p.roll>0?Math.atan2(p.dy,p.dx):Math.atan2(v.y-p.y,v.x-p.x),p.roll>0?690:p.speed+35)
@@ -2122,7 +2212,7 @@ function cast(u){
  c.save();c.translate(Math.round(u.x),Math.round(u.y)+3)
  c.transform(s,0,.39*s,-.33*s,0,0)
  c.globalAlpha=.27
- c.drawImage(shadeAtlas,cel(u)*cell,u.k*cell,cell,cell,-80,-136,160,160)
+ c.drawImage(shadeAtlas,cel(u)*cell,spriteRow(u)*cell,cell,cell,-80,-136,160,160)
  c.restore()
 }
 function glints(q){
@@ -2721,16 +2811,18 @@ const arms=[
  ['.####..','#hmmm#.','#hmmss#','#ssaaa#','..#pfff#','..#fffp#','...####.'],
  ['..####.','.#hmm#.', '#hmm#..','#sms#..','#aaa#..','#pff#..','#ffp#..','.###...']]
 function bakeSprites(){
- atlas.width=cell*expressions.length;atlas.height=cell*5
+ atlas.width=cell*expressions.length;atlas.height=cell*6
  const g=atlas.getContext('2d');g.imageSmoothingEnabled=false
- for(let k=0;k<5;k++)for(let f=0;f<expressions.length;f++){
+ // An extra Marc row leaves the arms free for the articulated guard and hooks.
+ for(let row=0;row<6;row++)for(let f=0;f<expressions.length;f++){
+ const k=Math.min(row,4)
  const marc=k===4,accent=marc?mint:pal[k], [s,m,h]=clothes[k]
  const colors={'#':ink,s,m,h,w:white,a:accent,p:'#a65e48',f:'#f4b086'}
  const walk=f>=31?f-31:f>=5&&f<13?f-5:-1,roll=f>=20&&f<28?f-20:-1
  const recoil=f>=13&&f<17?[3,2,1,0][f-13]:0,hit=f>=17&&f<20?[3,2,1][f-17]:0
  const charge=f>=28&&f<31?f-27:0,tuck=roll>=0
  const bob=walk>=0?[0,-1,-2,-1,0,-1,-2,-1][walk]:tuck?5:hit?2:charge?charge-1:[0,-1,-2,0,0][f]||0
- g.save();g.translate(f*cell+40,k*cell+68)
+ g.save();g.translate(f*cell+40,row*cell+68)
 
  function stamp(rows,x,y,flip=false,palette=colors){
  rows.forEach((row,j)=>[...row.replaceAll(' ','')].forEach((v,i)=>{
@@ -2782,7 +2874,7 @@ function bakeSprites(){
  stamp(shirts[k],-7,-16)
  // Bridge the chin to the collar even on the shortest Tim crop.
  if(!marc)stamp(['#pppppp#','#pffffp#','#pffffp#','#pffffp#','#ppffpp#','. #hmmh#.','..#mm#..'],-4,-20)
- for(let side of [-1,1]){
+ if(row!==5)for(let side of [-1,1]){
  let swing=walk<0?0:Math.round(sin(walk*.785)*side)
  let pose=tuck||charge||recoil||hit?2:swing>0?1:swing<0?3:0
  stamp(arms[pose],side*(tuck?3:6),-15+(swing||0)-charge-recoil,side<0)
@@ -2838,6 +2930,7 @@ function idleCel(t){
  if(phase>2&&phase<3.2)return 2
  return phase>1.5&&phase<3.7?1:0
 }
+function spriteRow(u){return u===hero&&!equipped&&u.roll<=0?5:u.k}
 function cel(u){
  if(u.roll>0)return sequences.roll[Math.min(7,Math.floor((.29-u.roll)*8/.29))]
  if(u.hit>0)return sequences.hurt[Math.min(2,Math.floor((1-u.hit/(u===hero?.28:.14))*3))]
@@ -2854,19 +2947,20 @@ function actor(u){
  if(u.armin)return drawProfessor(u)
  if(u.member){mech(u);return}
  const me=u===hero,col=me?mint:pal[u.k],s=u.k===3?1.28:state==='title'?1.13:1
- const a=me?aim():Math.atan2(hero.y-u.y,hero.x-u.x),dir=u.roll>0?u.facing:(cos(a)<0?-1:1)
+ const a=me?(u.punch?.a??aim()):Math.atan2(hero.y-u.y,hero.x-u.x),dir=u.roll>0?u.facing:(cos(a)<0?-1:1)
  c.save();c.translate(Math.round(u.x),Math.round(u.y));c.scale(s,s)
  oval(0,3,26,8,'#0e0d20aa');oval(0,3,20,5,col);oval(0,2,18,4,ink)
  if(u.roll<=0&&u.inv>.08&&sin(time*38)>0)c.globalAlpha=.55
  c.save();c.scale(dir,1)
  if(u.roll>0)c.translate(0,-Math.round(9*sin(Math.PI*u.roll/.29)))
- c.drawImage(atlas,cel(u)*cell,u.k*cell,cell,cell,-80,-136,160,160)
+ c.drawImage(atlas,cel(u)*cell,spriteRow(u)*cell,cell,cell,-80,-136,160,160)
  if(u.hit>(me?.19:.075)){
    c.globalAlpha=.72
-   c.drawImage(flash,cel(u)*cell,u.k*cell,cell,cell,-80,-136,160,160)
+   c.drawImage(flash,cel(u)*cell,spriteRow(u)*cell,cell,cell,-80,-136,160,160)
  }
  c.restore()
- if(u.roll<=0&&(!me||equipped)){
+ if(me&&!equipped&&u.roll<=0)drawFists(a)
+ else if(u.roll<=0){
    bottle(u,a)
    if(u.fire>.03){
      const gripPoint=grip(a)
@@ -2945,7 +3039,8 @@ function draw(){
  }
  if(touchMode){
    if(state==='play'&&held&&!crossing){
-     const x=(hero.x+cos(aim())*114)/1.5,y=(hero.y-18+sin(aim())*114)/1.5
+     const range=equipped?114:punchReach
+     const x=(hero.x+cos(aim())*range)/1.5,y=(hero.y-18+sin(aim())*range)/1.5
      oval(x,y,5,5,ink);oval(x,y,3,3,mint)
    }
    c.restore();return
