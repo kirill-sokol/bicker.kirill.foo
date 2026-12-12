@@ -317,7 +317,9 @@ function advanceShot(q,dt){
  }
  const solid=(a,b)=>a<36-X||a>1164+X||b<147-Y||b>692+Y||shotBlocked(a,b+10,2)
  if(solid(q.x,q.y)){
-   const shattered=q.own&&chipCover(q.x,q.y+10,kit[q.kind||0].power)
+   const vehicle=vehicleAt(q.x,q.y,2)
+   if(vehicle)metalSparks(q.x,q.y)
+   const shattered=q.own&&!vehicle&&chipCover(q.x,q.y+10,kit[q.kind||0].power)
    if(q.bounces>0&&!shattered){
      q.bounces--
      let flipX=solid(q.x,y),flipY=solid(x,q.y)
@@ -326,6 +328,7 @@ function advanceShot(q,dt){
      q.x=x;q.y=y;burst(x,y,mint,4);return true
    }
    if(q.kind===4){q.x=x;q.y=y;explode(q)}
+   else if(vehicle)return false
    else if(q.own&&!q.kind)splat(q.x,q.y)
    else burst(q.x,q.y,gold,3)
    return false
@@ -1566,7 +1569,36 @@ function drawDamage(layout){
    c.restore()
  }
 }
-function shotBlocked(x,y,r){return venue!=='station'&&blocked(x,y,r)}
+// Furniture collision uses floor coordinates. Vehicles use their visible silhouettes.
+function shotBlocked(x,y,r){
+ return (venue!=='station'&&blocked(x,y,r))||vehicleAt(x,y-10,r)
+}
+function vehicleAt(x,y,r){
+ if(venue==='a40'){
+   for(const v of hazards.cars||[]){
+     if(v.warning>0)continue
+     const dx=(x-Math.round(v.x))*v.dir,dy=Math.abs(y-Math.round(outdoorLane(v.lane)))
+     if(Math.abs(dx)<56+r&&dy<23+r||dx>-49-r&&dx<48+r&&dy<27+r)return true
+   }
+ }
+ if(venue==='station'){
+   const [cx,cy,w,h]=blocks[0],vertical=w<h
+   const across=vertical?cx-x:y-cy
+   if(Math.abs(across)>41+r)return false
+   const length=vertical?H-196:W-72
+   const along=vertical?y-150+Y:x-36+X
+   const {front,reverse}=trainPosition(length)
+   const behind=front-(reverse?length-along:along)
+   if(along<0||along>length||behind<=-r||behind>=carLength*carCount+r)return false
+   const local=carLength-behind%carLength
+   return across>-33-r&&across<35+r||local>5-r&&local<251+r
+ }
+ return false
+}
+function metalSparks(x,y){
+ for(let i=0;i<6;i++)dust.push({x,y,vx:rand()*300-150,vy:-rand()*185,
+   gravity:740,life:.12+rand()*.16,size:4,col:i%2?white:gold})
+}
 function move(u,x,y){
  if(!blocked(u.x+x,u.y,14))u.x+=x
  if(!blocked(u.x,u.y+y,14))u.y+=y
@@ -1703,8 +1735,11 @@ function shoot(u,a,s){
    for(let j=1;j<=12;j++){
      x=u.x+tipX*j/12;y=u.y-18+(tipY+18)*j/12
      if(shotBlocked(x,y+10,2)){
-       chipCover(x,y+10,kit[slot].power)
+       const vehicle=vehicleAt(x,y,2)
+       if(vehicle)metalSparks(x,y)
+       else chipCover(x,y+10,kit[slot].power)
        if(slot===4)explode({x,y})
+       else if(vehicle)return
        else if(slot<2)splat(x,y)
        else burst(x,y,kit[slot].color,5)
        return
@@ -2375,6 +2410,12 @@ function stationArt(track,doors){
  label('1′',board+248,t-39,15,amber);label('4′',board+248,t-22,14,amber)
  c.restore()
 }
+const carLength=260,carCount=4
+function trainPosition(length){
+ const period=8.5,pass=clock%period
+ const front=Math.round((length+carCount*carLength+230)*(pass-.32)/3.8)
+ return {front,reverse:Math.floor(clock/period)%2===1}
+}
 function stationRails(length,h){
  const steel='#97b4ca',edge='#192437',lemon='#ffdc59'
  box(0,-h,length,h*2,'#323445')
@@ -2393,13 +2434,12 @@ function stationRails(length,h){
  }
  // The train stays in the cutout below the platform edge and actor layer.
  c.save();c.beginPath();c.rect(0,-h,length,2*h);c.clip()
- const period=8.5,pass=time%period,carLength=260
- if(Math.floor(time/period)%2){c.translate(length,0);c.scale(-1,1)}
- if(pass<4.2){
-   const front=Math.round((length+4*carLength+230)*(pass-.32)/3.8)
+ const {front,reverse}=trainPosition(length)
+ if(reverse){c.translate(length,0);c.scale(-1,1)}
+ if(front<length+carCount*carLength){
    c.translate(front,0)
    light(19,-22,91,'#fffbab90');light(19,22,91,'#fffbab90')
-   for(let car=0;car<4;car++){
+   for(let car=0;car<carCount;car++){
      c.save();c.translate(-carLength*(car+1),0)
      box(0,-33,260,68,ink);box(5,-41,246,82,ink)
      box(8,-38,240,76,'#dd8718');box(7,-35,243,64,'#ffd342')
