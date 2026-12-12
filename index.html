@@ -1107,9 +1107,10 @@ function voxelBoss(from){
  // Leave the north landing clear when Marc walks in from above.
  const head=Object.assign(unit(600,from===3?375:300,3),{mika:true,member:{name:'Mika Litzenburger'},
    hp:48,maxHP:48,tint:'#63ffca',zones:[],radius:103,summon:1.15})
+ head.baseY=head.y
  const hands=[-1,1].map(side=>{
    const x=head.x+side*253,y=head.y+65
-   return Object.assign(unit(x,y,2),{mika:true,head,side,homeX:x,homeY:y,radius:55,
+   return Object.assign(unit(x,y,2),{mika:true,head,side,radius:55,
      hp:10,maxHP:10,tint:side<0?'#ffbf43':'#5eebff',cd:side<0?1.38:2.79})
  })
  return [...hands,head]
@@ -1137,20 +1138,32 @@ function summonTims(head,dt){
 function giantHit(u,x,y,pad=0){
  return Math.max(Math.abs(x-u.x),Math.abs(y-u.y))<=u.radius+pad
 }
+function hoverMika(head){
+ const t=clock-head.landed,drift=easeInOut(t/.6)
+ head.x=600+drift*118*sin(t*1.14)
+ head.y=head.baseY+drift*24*sin(t*2.28)
+}
 function fistTick(u,dt){
+ // Follow the moving shoulders, with the two hands circling out of phase.
+ const t=clock-u.landed,phase=t*4.6+u.side*1.15
+ const swing=easeInOut(t/.35)
+ const guardX=u.head.x+u.side*(253+43*swing*cos(phase))
+ const guardY=u.head.y+65+39*swing*sin(phase)
  if(!u.strike){
+   u.x=guardX;u.y=guardY
    if(u.cd>0)return
    // Lock the landing point before the windup so the player can sidestep.
-   u.strike={x:hero.x,y:hero.y-18,t:0}
+   u.strike={x:hero.x,y:hero.y-18,fromX:u.x,fromY:u.y,t:0}
    u.head.fire=.88
    beep(185,.35,425,'triangle')
  }
  const a=u.strike
  a.t+=dt
  const wind=easeInOut(a.t/.52),jab=easeInOut((a.t-.60)/.26),back=easeInOut((a.t-1.08)/.47)
- const x=u.homeX+u.side*39*wind,y=u.homeY-50*wind
- u.x=(x+(a.x-x)*jab)*(1-back)+u.homeX*back
- u.y=(y+(a.y-y)*jab)*(1-back)+u.homeY*back
+ const x=a.fromX+u.side*39*wind,y=a.fromY-50*wind
+ const arc=4*back*(1-back)
+ u.x=(x+(a.x-x)*jab)*(1-back)+guardX*back+u.side*46*arc
+ u.y=(y+(a.y-y)*jab)*(1-back)+guardY*back-63*arc
  if(a.t>.60&&a.t<.97&&!a.connected&&giantHit(u,hero.x,hero.y-18,5)){
    a.connected=true;hurt()
  }
@@ -2578,6 +2591,10 @@ function tick(dt){
  moveProps(dt)
  if(venue!=="station"&&(!routes||routes.index(p.x,p.y)!==routes.target)){
    routes=routeMap(p.x,p.y);routes.target=routes.index(p.x,p.y)
+ }
+ if(venue==='mika'){
+   const head=enemies.find(u=>u.mika&&!u.head)
+   if(head&&!head.beam)hoverMika(head)
  }
  for(let u of enemies){
  if(u.hp<=0)continue
